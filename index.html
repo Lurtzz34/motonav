@@ -306,6 +306,8 @@ input{-webkit-user-select:text;user-select:text}
 #s-body>.row,#s-body>.primary,#s-body>.seg{flex-shrink:0}
 #preview{scroll-padding-bottom:80px}
 @media(max-height:500px){#preview{max-height:90dvh;width:52%;margin-right:0}body[data-ui="preview"] #fabs{right:auto;left:var(--gl)}}
+.maps-links{display:flex;gap:8px;flex-wrap:wrap;padding:4px}
+.maps-links a{display:block;min-height:44px;background:var(--panel-2);color:var(--route);font-weight:700;border-radius:12px;padding:12px;text-decoration:none}
 </style>
 </head>
 <body data-ui="idle">
@@ -400,7 +402,7 @@ input{-webkit-user-select:text;user-select:text}
 
 <script>
 'use strict';
-const VERSION = '2.0.0';
+const VERSION = '2.0.1';
 
 /* ================= helpers ================= */
 const $ = s => document.querySelector(s);
@@ -894,8 +896,8 @@ function scoreHit(h, q){
   s -= Math.min(35, 10 * Math.log10(1 + km));
   return s;
 }
-async function searchPhoton(q){
-  const bias = pos ? `&lat=${pos.lat}&lon=${pos.lon}` : '&lat=41.02&lon=28.97';
+async function searchPhoton(q,unbiased=false){
+  const bias = unbiased ? '' : pos ? `&lat=${pos.lat}&lon=${pos.lon}` : '&lat=41.02&lon=28.97';
   const r = await fetchT(`https://photon.komoot.io/api/?q=${encodeURIComponent(q)}&limit=24${bias}&location_bias_scale=0.3`, 8000);
   if(!r.ok) throw new Error('photon');
   const j = await r.json();
@@ -905,18 +907,18 @@ async function searchPhoton(q){
     const name = p.name || street || p.district || p.city || 'Adsız yer';
     const sub = [p.name ? street : '', p.district, p.city || p.county, p.state].filter(Boolean)
       .filter((v, i, a) => a.indexOf(v) === i && v !== name).join(', ');
-    return {name, sub, lat:ft.geometry.coordinates[1], lon:ft.geometry.coordinates[0],
+    return {name, sub, house:p.housenumber, lat:ft.geometry.coordinates[1], lon:ft.geometry.coordinates[0],
       kind:PLACE_KIND[p.osm_value] || PLACE_KIND[p.type] || '', poi:POI_KEYS.includes(p.osm_key) && !!p.name, src:'p'};
   });
 }
-async function searchNominatim(q){
-  const vb = pos ? `&viewbox=${pos.lon-0.6},${pos.lat+0.45},${pos.lon+0.6},${pos.lat-0.45}` : '&viewbox=28.3,41.4,29.6,40.8';
-  const r = await fetchT(`https://nominatim.openstreetmap.org/search?format=jsonv2&limit=16&countrycodes=tr&accept-language=tr${vb}&q=${encodeURIComponent(q)}`, 8000);
+async function searchNominatim(q,unbiased=false){
+  const vb = unbiased ? '' : pos ? `&viewbox=${pos.lon-0.6},${pos.lat+0.45},${pos.lon+0.6},${pos.lat-0.45}` : '&viewbox=28.3,41.4,29.6,40.8';
+  const r = await fetchT(`https://nominatim.openstreetmap.org/search?format=jsonv2&addressdetails=1&limit=16&countrycodes=tr&accept-language=tr${vb}&q=${encodeURIComponent(q)}`, 8000);
   if(!r.ok) throw new Error('nominatim');
   const n = await r.json();
   return n.map(x => {
     const parts = x.display_name.split(',').map(t => t.trim());
-    return {name:x.name || parts[0], sub:parts.slice(1, 4).join(', '), lat:+x.lat, lon:+x.lon,
+    return {name:x.name || parts[0], house:x.address?.house_number, sub:parts.slice(1, 4).join(', '), lat:+x.lat, lon:+x.lon,
       kind:PLACE_KIND[x.type] || PLACE_KIND[x.addresstype] || '', poi:POI_KEYS.includes(x.category) && !!x.name, src:'n'};
   });
 }
@@ -958,6 +960,50 @@ function parseMapLink(text){
   if(!c) return {bad:true};
   return {...c,name:P.get('name') || (label && !pairOf(label) ? label : 'Paylaşılan konum'),sub:P.get('address') || [c.lat,c.lon].join(', '),kind:'Konum'};
 }
+// District words constrain the search area, not the business name.
+const istanbulDistricts='Adalar Arnavutköy Ataşehir Avcılar Bağcılar Bahçelievler Bakırköy Başakşehir Bayrampaşa Beşiktaş Beykoz Beylikdüzü Beyoğlu Büyükçekmece Çatalca Çekmeköy Esenler Esenyurt Eyüpsultan Fatih Gaziosmanpaşa Güngören Kadıköy Kağıthane Kartal Küçükçekmece Maltepe Pendik Sancaktepe Sarıyer Silivri Sultanbeyli Sultangazi Şile Şişli Tuzla Ümraniye Üsküdar Zeytinburnu'.split(' ');
+function placeQuery(q){
+  const words=fold(q).split(' ');
+  const district=istanbulDistricts.find(d=>!(d==='Fatih' && fold(q).includes('fatih sultan mehmet')) && words.some(w=>[fold(d),fold(d)+'de',fold(d)+'da',fold(d)+'te',fold(d)+'ta'].includes(w)));
+  const terms=words.filter(w=>!['istanbul','bulunan','ilcesi','ilcesinde','de','da','te','ta'].includes(w) &&
+    !(district && [fold(district),fold(district)+'de',fold(district)+'da',fold(district)+'te',fold(district)+'ta'].includes(w)));
+  const name=terms.join(' ') || fold(q);
+  const original=(q.match(/[a-zA-Z0-9çğıöşüÇĞİÖŞÜâîû]+/g)||[]).filter(w=>name.split(' ').includes(fold(w))).join(' ');
+  const venue=(!district || district==='Maltepe') && /^(juntoo?|juntoo? (davet ?i?|wedding|davet wedding|davet salonu))$/.test(name);
+  return {district:venue?'Maltepe':district,name,venue,original};
+}
+const streetHint={lat:40.931389,lon:29.143095};
+function venueResult(hits){
+  const exact=hits.find(h=>h.kind!=='Kayıtlı' && validPlace(h) && !h.approximate && !fold(h.name).includes('yaklasik') && hav(h,streetHint)<500 &&
+    (/\bjuntoo?\b/.test(fold(h.name)) || (fold(h.name+' '+h.sub).includes('kumru') && String(h.house)==='10')));
+  return {name:exact?'Junto Davet':'Junto Davet · Kumru Sokak (yaklaşık)',sub:'Bağlarbaşı Mah. Kumru Sk. No. 10, Kat 6 · Maltepe, İstanbul',
+    kind:exact?'Adres':'Sokak merkezi',lat:exact?.lat??streetHint.lat,lon:exact?.lon??streetHint.lon,approximate:!exact};
+}
+function externalMaps(q,scope){
+  const words=scope.venue?'Junto Davet Maltepe Kumru Sokak 10':q;
+  return [
+    ['Google Haritalar','https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(words)+(scope.venue?'&query_place_id=ChIJXQPN8IbFyhQRtnxrAmVBNvA':'')],
+    ['Yandex',scope.venue?'https://yandex.com.tr/maps/org/junto_davet/142520064909/':'https://yandex.com.tr/maps/?text='+encodeURIComponent(words)]
+  ];
+}
+async function businessHits(scope){
+  const words=scope.name.split(' ').filter(w=>w.length>=3).slice(0,4);
+  if(!words.length || (!scope.district && !freshFix(pos)))return [];
+  const filters=words.map(w=>'["name"~"'+w.replace(/[cgiosu]/g,c=>({c:'[cçÇ]',g:'[gğĞ]',i:'[iıİI]',o:'[oöÖ]',s:'[sşŞ]',u:'[uüÜ]'})[c])+'",i]').join('');
+  if(filters.length>240)return [];
+  // Only canonical district names from the list above enter the Overpass expression.
+  const area=scope.district?'area["ISO3166-2"="TR-34"]->.city;rel(area.city)["name"="'+scope.district+'"]["boundary"="administrative"];map_to_area->.district;':'';
+  const where=scope.district?'(area.district)':'(around:20000,'+pos.lat.toFixed(2)+','+pos.lon.toFixed(2)+')';
+  const q='[out:json][timeout:6];'+area+'nwr'+filters+where+';out center 30;';
+  const res=await fetchT(OVERPASS[0]+'?data='+encodeURIComponent(q),7000);
+  if(!res.ok)throw Error('İşletme araması');
+  return ((await res.json()).elements||[]).map(e=>{
+    const t=e.tags||{};
+    return {name:t.name,lat:e.lat??e.center?.lat,lon:e.lon??e.center?.lon,poi:true,house:t['addr:housenumber'],
+      kind:PLACE_KIND[t.shop||t.amenity]||'İşletme',sub:[t['addr:street'],t['addr:housenumber'],t['addr:district']||scope.district,t['addr:city']].filter(Boolean).join(', ')};
+  }).filter(h=>h.name && validPlace(h));
+}
+
 const searchCache=new Map();
 let nextNominatim=0;
 async function geocode(q, submit=false){
@@ -977,40 +1023,39 @@ async function geocode(q, submit=false){
   if(link?.bad) return {list:[],hint:'Bağlantıda hedef okunamadı. Yer adını ya da enlem, boylam değerini gir.'};
   if(link && !link.query) return {list:[link]};
   q=(link?.query || q).replace(/\bmah\.?\s/gi,'Mahallesi ').replace(/\b(?:cd|cad)\.?\s/gi,'Caddesi ').replace(/\b(?:sk|sok)\.?\s/gi,'Sokak ').trim();
-  const key=fold(q), local=[...store.get('favs',[]),...store.get('recent',[])].filter(h=>validPlace(h)&&fold(h.name).includes(key)).map(h=>({...h,kind:'Kayıtlı'}));
-  if(!key) return {list:[]};
-  const jobs=[searchPhoton(q)];
+  const key=fold(q), scope=placeQuery(q);
+  if(!key)return {list:[]};
+  const tokens=scope.name.split(' '), links=externalMaps(q,scope);
+  const local=[...store.get('favs',[]),...store.get('recent',[])].filter(h=>validPlace(h)&&tokens.every(t=>fold(h.name).includes(t))).map(h=>({...h,kind:'Kayıtlı'}));
+  const lookup=scope.venue?'Kumru Sokak 10, Bağlarbaşı, Maltepe, İstanbul':scope.district && scope.name!==key?(scope.original||scope.name)+', '+scope.district+', İstanbul':q;
+  if(scope.venue && !submit)return {list:[venueResult(local)],links,hint:'Ara ile bina konumunu kontrol et. Yaklaşık sonuç sokak merkezidir.'};
+  const jobs=[searchPhoton(scope.venue || !scope.district ? lookup : q,!!scope.district)];
   if(submit){
     if(searchCache.has(key)) jobs.push(Promise.resolve(searchCache.get(key)));
     else if(Date.now()>=nextNominatim){
       nextNominatim=Date.now()+1100;
-      jobs.push(searchNominatim(q).then(rows=>{if(searchCache.size>=50) searchCache.delete(searchCache.keys().next().value);searchCache.set(key,rows);return rows;}));
+      jobs.push(searchNominatim(lookup,!!scope.district).then(rows=>{if(searchCache.size>=50)searchCache.delete(searchCache.keys().next().value);searchCache.set(key,rows);return rows;}));
     }
+    if(!/\b(sokak|caddesi|mahallesi|bulvari|no)\b/.test(scope.name) && scope.name!==fold(scope.district) && (scope.district || pos))jobs.push(businessHits(scope));
   }
   const replies=await Promise.allSettled(jobs);
   const all=[...local,...replies.flatMap(r=>r.value || [])].filter(validPlace);
-  if(submit && freshFix(pos) && key.length>=3 && !all.some(h=>fold(h.name).includes(key))){
-    // Nearby named OSM businesses missing from the address indexes.
-    const words=key.split(' ').filter(w=>w.length>=3).slice(0,3);
-    const pattern=words.map(w=>w.replace(/[cgiosu]/g,c=>({c:'[cç]',g:'[gğ]',i:'[iıİI]',o:'[oö]',s:'[sş]',u:'[uü]'})[c])).join('.*');
-    if(pattern && pattern.length<120) try{
-      const center=pos;
-      const query='[out:json][timeout:5];nwr["name"~"'+pattern+'",i](around:20000,'+center.lat.toFixed(2)+','+center.lon.toFixed(2)+');out center 25;';
-      const res=await fetchT(OVERPASS[0]+'?data='+encodeURIComponent(query),5500);
-      if(res.ok)for(const e of (await res.json()).elements||[]){
-        const t=e.tags||{}, h={name:t.name,lat:e.lat??e.center?.lat,lon:e.lon??e.center?.lon,poi:true,
-          kind:PLACE_KIND[t.shop||t.amenity]||'Yer',sub:[t['addr:street'],t['addr:district'],t['addr:city']].filter(Boolean).join(', ')};
-        if(h.name && validPlace(h))all.push(h);
-      }
-    }catch{}
+  if(scope.venue){
+    const result=venueResult(all);
+    return {list:[result],links,hint:result.approximate?'No. 10 doğrulanamadı. Rota sokak merkezine gider. Bina için harita kaydını aç.':null};
   }
-  if(!all.length && replies.every(r=>r.status==='rejected')) return {list:null};
-  const tokens=key.split(' ');
-  for(const h of all) h.score=scoreHit(h,q)+tokens.filter(t=>fold(h.sub).includes(t)).length*12+(h.kind==='Kayıtlı'?20:0);
+  if(!all.length && replies.every(r=>r.status==='rejected'))return {list:null,links};
+  const district=fold(scope.district);
+  const matches=h=>tokens.every(t=>fold(h.name+' '+(h.sub||'')).includes(t));
+  for(const h of all){
+    const area=district && fold(h.sub).split(' ').includes(district);
+    h.score=scoreHit(h,scope.name)+(area?65:0)+(matches(h)?45:0)+(h.kind==='Kayıtlı'?20:0);
+  }
   all.sort((a,b)=>b.score-a.score);
   const out=[];
-  for(const h of all) if(!out.some(o=>fold(o.name)===fold(h.name)&&hav(o,h)<40)) out.push(h);
-  return {list:out.slice(0,16),hint:!submit && !local.length ? 'Daha fazla sonuç için Ara’ya bas.' : null};
+  for(const h of all)if(!out.some(o=>fold(o.name)===fold(h.name)&&hav(o,h)<40))out.push(h);
+  const found=out.some(h=>matches(h)&&(!district||fold(h.sub+' '+h.name).includes(district)));
+  return {list:out.slice(0,16),links:submit||!found?links:null,hint:!submit&&!local.length?'İşletmeler için Ara’ya bas.':!found?'Tam eşleşme yok. Haritadan konumu kontrol et veya koordinat yapıştır.':null};
 }
 async function runSearch(submit=false){
   const q=qEl.value.trim(), seq=++searchSeq;
@@ -1018,11 +1063,16 @@ async function runSearch(submit=false){
   renderResults([], 'Aranıyor…');
   const r=await geocode(q,submit);
   if(seq!==searchSeq || q!==qEl.value.trim() || document.body.dataset.ui!=='idle') return;
-  renderResults(r.list,r.hint,$('#results'),null,r.url);
+  renderResults(r.list,r.hint,$('#results'),null,r.url,r.links);
 }
-function renderResults(list, hint, ul = $('#results'), pick, url){
+function renderResults(list, hint, ul = $('#results'), pick, url, links){
   ul.innerHTML = '';
   if(hint){ const li = document.createElement('li'); li.className = 'r-hint'; li.textContent = hint; ul.append(li); }
+  if(links){
+    const actions=mk('li','maps-links');
+    for(const [title,href] of links){const a=mk('a',null,title+' ↗');a.href=href;a.target='_blank';a.rel='noopener noreferrer';actions.append(a);}
+    ul.append(actions);
+  }
   if(url && /^https?:\/\//i.test(url)){
     const a=mk('a','row','Haritada aç ↗'); a.href=url; a.target='_blank'; a.rel='noopener noreferrer';ul.append(a);
   }
@@ -1037,7 +1087,11 @@ function renderResults(list, hint, ul = $('#results'), pick, url){
     if(it.kind) top.append(mk('em', 'r-kind', it.kind));
     const meta = [pos ? fmtDist(hav(pos, it)) : '', it.sub].filter(Boolean).join(' · ');
     b.append(top, mk('span', 'r-sub', meta));
-    b.onclick = pick ? () => pick({name:it.name, lat:it.lat, lon:it.lon}) : () => { ul.hidden = true; qEl.blur(); chooseDestination({name:it.name, lat:it.lat, lon:it.lon}); };
+    b.onclick=()=>{
+      if(it.approximate && !confirm('Bu işaret Kumru Sokak merkezini gösteriyor. Bina girişi doğrulanamadı. Sokak merkezine rota oluşturulsun mu?'))return;
+      const point={name:it.name,lat:it.lat,lon:it.lon};
+      if(pick)pick(point);else{ul.hidden=true;qEl.blur();chooseDestination(point);}
+    };
     li.append(b); ul.append(li);
   });
   ul.hidden = false;
@@ -2625,7 +2679,7 @@ function openStopSearch(){
     if(q.length < 2){ ul.innerHTML = ''; return; }
     const r = await geocode(q,submit);
     if(seq !== stopSearchSeq || inp.value.trim()!==q || !inp.isConnected) return;
-    renderResults(r.list, r.hint, ul, pick,r.url);
+    renderResults(r.list, r.hint, ul, pick,r.url,r.links);
   };
   inp.addEventListener('input',()=>{clearTimeout(timer);stopSearchSeq++;timer=setTimeout(()=>run(),450);});
   inp.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();clearTimeout(timer);run(true);}});
@@ -3323,7 +3377,7 @@ if(!window.matchMedia('(display-mode: standalone)').matches && /iPhone|iPad/.tes
   store.set('hintShown', true);
   setTimeout(() => toast('Uygulama gibi kullanmak için: Paylaş › Ana Ekrana Ekle', 7000), 1500);
 }
-const WHATS_NEW = 'Sürüş profilleri, geçiş seçimi, hava ve eğim, yakıt planı, çevrimdışı rota, interkom ve aylık giderler eklendi.';
+const WHATS_NEW = 'İlçe bazlı işletme araması, sürüş profilleri, geçiş seçimi, hava ve eğim, yakıt planı, çevrimdışı rota, interkom ve aylık giderler eklendi.';
 const seenVersion = store.get('seenVersion', null);
 if(seenVersion && seenVersion !== VERSION) setTimeout(() => toast('MotoNav ' + VERSION + ' — ' + WHATS_NEW, 9000), 1200);
 store.set('seenVersion', VERSION);

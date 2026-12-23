@@ -11,7 +11,7 @@ function app(){
   return run;
 }
 test('boot, settings, menu, planner and bridge options render',()=>{
- const run=app();assert.equal(run('VERSION'),'2.0.0');
+ const run=app();assert.equal(run('VERSION'),'2.0.1');
  for(const fn of ['openMenu','openSettings','bridgeOptions','rideTools','expenseReport','openStats'])assert.doesNotThrow(()=>run(fn+'()'));
  assert.equal(run('crossingPins.length'),1);
 });
@@ -74,4 +74,38 @@ test('saved route continues navigation with no network',async()=>{
  run('updateNav({...pos,lon:29.0102,t:pos.t+1000})');
  assert.ok(run('navState.along')>10);
  run('stopNav()');assert.equal(run('navigating'),false);
+});
+test('Junto aliases show a clearly marked street fallback with map links even without GPS or a network',async()=>{
+ const run=app();
+ run("searchPhoton=searchNominatim=businessHits=async()=>{throw Error('offline')}");
+ for(const q of ["Maltepe'de Junto Davet","Juntoo Davet Maltepe","Maltepede bulunan Junto Daveti","Maltepede bulunan Junto Davet","Junto Davet"]){
+  const r=await run('geocode('+JSON.stringify(q)+',true)');
+  assert.ok(r.list[0].approximate);assert.match(r.hint,/sokak merkezine/);
+  assert.match(r.links[0][1],/query_place_id/);assert.match(r.links[1][1],/142520064909/);
+ }
+ assert.ok(run("venueResult([venueResult([])]).approximate"));
+ assert.ok(!run("placeQuery('Kartal Junto Davet').venue"));
+});
+test('only a nearby matching address or venue replaces the fallback',async()=>{
+ const run=app();
+ run("searchPhoton=async()=>[{name:'Kumru Sokak',house:'10',lat:40.9314,lon:29.1431,sub:'Maltepe'}];searchNominatim=businessHits=async()=>[]");
+ const r=await run("geocode('Junto Davet',true)");
+ assert.equal(r.list[0].approximate,false);assert.equal(r.list[0].lat,40.9314);
+ assert.ok(run("venueResult([{name:'Junto Davet',lat:41,lon:29}]).approximate"));
+});
+test('district lookup without GPS searches business names separately and ranks requested district first',async()=>{
+ const run=app();
+ run("searchPhoton=async()=>[{name:'Deneme Kafe',sub:'Kartal',lat:41,lon:29}];searchNominatim=async()=>[];fetchT=async url=>{globalThis.query=decodeURIComponent(url);return {ok:true,json:async()=>({elements:[{lat:40.93,lon:29.14,tags:{name:'Deneme Kafe'}}]})}}");
+ const r=await run("geocode('Maltepe Deneme Kafe',true)");
+ assert.equal(r.list[0].sub,'Maltepe');assert.match(run('query'),/map_to_area/);
+ assert.doesNotMatch(run("query.split('nwr')[1]"),/Maltepe|around/);
+ assert.equal(run("placeQuery('Fatih Sultan Mehmet Köprüsü').district"),undefined);
+ assert.equal(run("placeQuery('Şişli Çiçek Düğün Salonu').original"),'Çiçek Düğün Salonu');
+});
+test('explicit street search keeps Turkish spelling, skips business API and offers links when missing',async()=>{
+ const run=app();
+ run("searchPhoton=async()=>[];searchNominatim=async q=>{globalThis.lookup=q;return []};businessHits=async()=>{globalThis.called=true;return []}");
+ const r=await run("geocode('Maltepe Bağlarbaşı Mah. Kumru Sk. 10',true)");
+ assert.match(run('lookup'),/Bağlarbaşı Mahallesi Kumru Sokak 10, Maltepe/);
+ assert.equal(run('typeof called'),'undefined');assert.equal(r.links.length,2);
 });
