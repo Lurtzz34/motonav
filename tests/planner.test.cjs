@@ -11,7 +11,7 @@ function app(){
   return run;
 }
 test('boot, settings, menu, planner and bridge options render',()=>{
- const run=app();assert.equal(run('VERSION'),'2.0.1');
+ const run=app();assert.equal(run('VERSION'),'2.1.0');
  for(const fn of ['openMenu','openSettings','bridgeOptions','rideTools','expenseReport','openStats'])assert.doesNotThrow(()=>run(fn+'()'));
  assert.equal(run('crossingPins.length'),1);
 });
@@ -108,4 +108,50 @@ test('explicit street search keeps Turkish spelling, skips business API and offe
  const r=await run("geocode('Maltepe Bağlarbaşı Mah. Kumru Sk. 10',true)");
  assert.match(run('lookup'),/Bağlarbaşı Mahallesi Kumru Sokak 10, Maltepe/);
  assert.equal(run('typeof called'),'undefined');assert.equal(r.links.length,2);
+});
+test('preview starts compact, tap expands and swipe refits without changing the selected route',()=>{
+ const run=app();
+ run("let seen=[];map.fitBounds=(b,o)=>seen.push(o.padding);const before=route;setUI('preview')");
+ assert.equal(run('panel.dataset.size'),'small');
+ run("grip.onclick({detail:1})");assert.equal(run("grip['aria-expanded']"),'true');
+ run("grip.setPointerCapture=()=>{};grip.onpointerdown({clientY:200});grip.onpointerup({clientY:285});grip.onclick({detail:1})");
+ assert.equal(run('panel.dataset.size'),'small');assert.ok(run('seen.length===2&&route===before'));
+ run("innerHeight=360;panel.getBoundingClientRect=()=>({width:320,height:300});fitRoute()");
+ assert.ok(run('seen.at(-1).right>320 && seen.at(-1).bottom<50'));
+});
+test('legacy favorite renders immediately, can be edited and keeps neighbors',()=>{
+ const run=app();
+ run("store.set('favs',[{name:'Eski',lat:41,lon:29},{name:'Yakın',lat:41.0001,lon:29}]);renderChips();renderChips();openFavorites()");
+ assert.equal(run('favoritePins.length'),2);
+ run("openFavorite(store.get('favs')[0],true);let fields=$('#s-body').children;fields[1].children[0].value='camp';fields[2].children[0].value='🌲';fields[3].children[0].value='Göl kenarı';fields[4].children[0].onclick()");
+ assert.equal(run("store.get('favs')[0].note"),'Göl kenarı');
+ assert.equal(run("symbolOf(store.get('favs')[0])"),'🌲');
+ assert.equal(run("store.get('favs')[1].name"),'Yakın');
+ run("openFavorites('camp')");assert.equal(run("$('#s-body').children.length"),2);
+});
+test('GPX classification, identical reimport and source update preserve saved records',()=>{
+ const run=app();
+ assert.equal(run("inferCategories('Çadır ve köy kahvaltısı dinlenme tesisi').join(',')"),'camp,food,rest');
+ run("const g={name:'Kamp',pts:[[29,41],[29.1,41]],url:'https://example.org/tour.gpx'};const first=saveGpx(g);saveGpx(g);saveGpx({...g,pts:[[29,41],[29.2,41]]},first.id);openGpx('camp')");
+ assert.equal(run("store.get('gpx').length"),1);assert.equal(run("store.get('gpx')[0].pts[1][0]"),29.2);
+ assert.equal(run("store.get('gpx')[0].tags[0]"),'camp');
+ run('store.set=()=>false');assert.throws(()=>run('saveGpx(g)'),/Depolama/);
+});
+test('GPX stop search limits requests to selected section and uses latitude first',async()=>{
+ const run=app();
+ run("const pts=Array.from({length:241},(_,i)=>[29+i/10000,41]);let sent='';overpass=async q=>{sent=q;return {elements:[{lat:41,lon:29,tags:{name:'Mola'}}]}};liveStops({pts},0,'rest')");
+ assert.equal(run('trackSections(pts).length'),3);assert.equal(run('sent'),'');
+ await run("$('#s-body').children[3].onclick()");
+ assert.match(run("sent"),/rest_area.*around:1000,41.00000,29.00000/);
+ assert.equal(run("$('#s-body').children[4].children.length"),1);
+});
+test('GPX parser classifies waypoints and ignores absent and out of range coordinates',()=>{
+ const run=app();
+ run(`globalThis.DOMParser=class{parseFromString(){
+  const node=(lat,lon,name)=>({getAttribute:k=>({lat,lon})[k],children:[{localName:'name',textContent:name}]});
+  const groups={wpt:[node('41','29','Seyir terası'),node(null,'29','Eksik')],trkpt:[node('90.01','30'),node('41','29'),node('42','30')],trk:[node(null,null,'Kamp')]};
+  return {documentElement:{localName:'gpx'},querySelector(){},getElementsByTagNameNS:(_,tag)=>groups[tag]||[]};
+ }}`);
+ const g=run("parseGpx('test')");assert.equal(g.pts.length,2);assert.equal(g.places.length,1);assert.equal(g.tags.join(','),'camp,view');
+ assert.throws(()=>run("parseGpx('<!DOCTYPE gpx>')"),/desteklenmiyor/);
 });

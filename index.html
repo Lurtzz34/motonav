@@ -308,6 +308,31 @@ input{-webkit-user-select:text;user-select:text}
 @media(max-height:500px){#preview{max-height:90dvh;width:52%;margin-right:0}body[data-ui="preview"] #fabs{right:auto;left:var(--gl)}}
 .maps-links{display:flex;gap:8px;flex-wrap:wrap;padding:4px}
 .maps-links a{display:block;min-height:44px;background:var(--panel-2);color:var(--route);font-weight:700;border-radius:12px;padding:12px;text-decoration:none}
+#preview{padding-top:0;max-height:64vh;max-height:64dvh;overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
+#p-grip{position:sticky;top:0;z-index:2;min-height:44px;background:var(--panel);color:var(--ink);touch-action:none;font-weight:700;font-size:14px;cursor:ns-resize}
+#p-grip:before{content:"";display:block;background:var(--muted);border-radius:6px;width:42px;height:4px;margin:4px auto}
+#preview[data-size=small]>*:not(#p-grip,.p-head,.actions,#p-sum,#p-retry){display:none}
+#preview[data-size=small]{gap:3px;max-height:45vh;max-height:45dvh;padding-bottom:calc(var(--sb) + 6px)}
+#preview[data-size=small] .eyebrow{display:none}
+#preview[data-size=small] .p-head{align-items:center}
+#preview[data-size=small] #p-name{font-size:18px;-webkit-line-clamp:1}
+#preview[data-size=small] .p-sum{font-size:21px;gap:8px}
+#preview[data-size=small] .msg{font-size:14px}
+#preview[data-size=small] .actions>*{height:48px;min-height:44px;font-size:16px}
+#preview[data-size=small] #p-close{height:36px}
+@media(max-height:500px){#preview,#preview[data-size=small]{max-height:92dvh;width:50%}}
+.fav-pin{background:var(--panel);border:2px solid var(--amber);box-shadow:var(--shadow);border-radius:50%;width:38px;height:38px;font-size:19px;padding:0}
+body[data-ui=nav] .fav-pin{pointer-events:none;opacity:.65}
+#s-body .row .act{padding:0 12px}
+#s-body .row .r-t{white-space:normal;overflow-wrap:anywhere}
+#s-body>.row{height:auto}
+.edit-control{font:500 16px var(--f-ui);width:100%;background:var(--panel-2);border:1px solid var(--line);padding:10px;border-radius:12px;color:var(--ink);min-height:46px;user-select:text;-webkit-user-select:text;flex:none}
+.edit-field{display:grid;gap:4px;font-weight:600;font-size:14px;flex:none}
+.fav-icon{font-size:22px}
+.fav-desc,.row .r-s{overflow-wrap:anywhere;white-space:pre-line}
+.fav-desc{padding:12px;line-height:1.5}
+.s-body>.row,.s-body>.s-actions,.s-body>.secondary{flex:none}
+a.row{color:inherit;text-decoration:none}
 </style>
 </head>
 <body data-ui="idle">
@@ -336,6 +361,7 @@ input{-webkit-user-select:text;user-select:text}
 </div>
 
 <section id="preview" class="sheet only-preview" aria-label="Rota önizleme">
+  <button id="p-grip" aria-expanded="true">⌄ Haritayı büyüt</button>
   <div class="p-head">
     <div><div class="eyebrow">Hedef</div><h2 id="p-name">—</h2></div>
     <button id="p-close" class="iconbtn" aria-label="Kapat"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
@@ -402,7 +428,7 @@ input{-webkit-user-select:text;user-select:text}
 
 <script>
 'use strict';
-const VERSION = '2.0.1';
+const VERSION = '2.1.0';
 
 /* ================= helpers ================= */
 const $ = s => document.querySelector(s);
@@ -1118,22 +1144,112 @@ function renderChips(){
   const favs = store.get('favs', []), rec = store.get('recent', []);
   const box = $('#chips'); box.innerHTML = '';
   box.append(makeChip('Motor noktaları',ICON.pin,'',openMotoPlaces,null));
-  favs.forEach((f, i) => box.append(makeChip(f.name, ICON.star, 'fav', () => chooseDestination(f), () => {
-    if(confirm(`"${f.name}" kayıtlı yerlerden silinsin mi?`)){ favs.splice(i, 1); store.set('favs', favs); renderChips(); }
-  })));
+  drawFavorites();
+  box.append(makeChip('Yıldızlı yerler',ICON.star,'fav',()=>openFavorites()));
+  favs.forEach(f=>box.append(makeChip(symbolOf(f)+' '+f.name,'','fav',()=>chooseDestination(f),()=>openFavorite(f,true))));
   rec.filter(r => !favs.some(f => samePlace(f, r))).slice(0, 5)
      .forEach(r => box.append(makeChip(r.name, ICON.clock, '', () => chooseDestination(r))));
   box.hidden = !box.children.length;
 }
-$('#p-fav').onclick = () => {
-  if(!dest) return;
-  const name = (prompt('Bu yere bir ad ver (ör. Ev, İş):', dest.name === 'İşaretlenen nokta' ? '' : dest.name) || '').trim();
-  if(!name) return;
-  const favs = store.get('favs', []).filter(f => !samePlace(f, dest));
-  favs.unshift({name, lat:dest.lat, lon:dest.lon});
-  store.set('favs', favs); dest.name = name; $('#p-name').textContent = name; renderChips();
-  toast(`"${name}" kaydedildi. Silmek için çipe basılı tut.`);
+const panel=$('#preview'), grip=$('#p-grip');
+function compactPreview(small,refit=true){
+  panel.dataset.size=small?'small':'full';
+  grip.textContent=small?'⌃  Rota ayrıntıları':'⌄  Haritayı büyüt';
+  grip.setAttribute('aria-expanded',String(!small));
+  panel.scrollTop=0;
+  if(refit && route && document.body.dataset.ui==='preview')fitRoute();
+}
+let dragY=null,swiped=false;
+grip.onpointerdown=e=>{
+  if(e.isPrimary===false)return;
+  dragY=e.clientY;swiped=false;grip.setPointerCapture(e.pointerId);
 };
+grip.onpointercancel=()=>{dragY=null;};
+grip.onpointerup=e=>{
+  if(dragY==null)return;
+  const delta=e.clientY-dragY;dragY=null;
+  if(Math.abs(delta)>22){swiped=true;compactPreview(delta>0);}
+};
+grip.onclick=e=>{if(!swiped||!e.detail)compactPreview(panel.dataset.size!=='small');swiped=false;};
+window.addEventListener('resize',()=>{if(document.body.dataset.ui==='preview' && route)fitRoute();});
+const categories=[
+ ['star','⭐','Diğer'],['food','🍽️','Restoran'],['cafe','☕','Kafe'],['camp','⛺','Kamp alanı'],
+ ['view','🌄','Manzara'],['rest','🅿️','Dinlenme tesisi'],['fuel','⛽','Akaryakıt'],['hotel','🏨','Konaklama'],
+ ['service','🔧','Servis'],['home','🏠','Ev'],['work','💼','İş']
+];
+const category=id=>categories.find(c=>c[0]===id)||categories[0];
+const symbolOf=f=>f.icon||category(f.category)[1];
+const favoritePins=[];
+function drawFavorites(){
+  favoritePins.splice(0).forEach(m=>m.remove());
+  store.get('favs',[]).filter(validPlace).forEach(f=>{
+    const el=mk('button','fav-pin',symbolOf(f));
+    el.title=f.name;el.setAttribute('role','button');el.setAttribute('aria-label',f.name+' · '+category(f.category)[2]);
+    el.onclick=e=>{e.stopPropagation();openFavorite(f);};
+    favoritePins.push(new maplibregl.Marker({element:el}).setLngLat([f.lon,f.lat]).addTo(map));
+  });
+}
+function field(label,el){
+  const l=mk('label','edit-field',label);l.append(el);return l;
+}
+function choice(options,value){
+  const sel=mk('select','edit-control');
+  for(const [id,label] of options){const o=mk('option',null,label);o.value=id;sel.append(o);}
+  sel.value=value;return sel;
+}
+function categoryChoice(value='',all=false){
+  const opts=categories.map(([id,emoji,label])=>[id,emoji+' '+label]);
+  if(all)opts.unshift(['','Tüm kategoriler']);
+  return choice(opts,value);
+}
+function action(label,fn,cls='secondary'){
+  const b=mk('button',cls,label);b.onclick=fn;return b;
+}
+const exactPoint=(a,b)=>a.lat===b.lat&&a.lon===b.lon;
+function openFavorites(filter=''){
+  openSheet('Harita','Yıldızlı yerler');
+  const b=$('#s-body'),sel=categoryChoice(filter,true);
+  sel.onchange=()=>openFavorites(sel.value);b.append(sel);
+  const list=store.get('favs',[]).filter(f=>!filter||category(f.category)[0]===filter);
+  if(!list.length)b.append(mk('p','s-msg','Bu listede yer yok. Rota ekranındaki yıldızla bir yer kaydet.'));
+  list.forEach(f=>{
+    const row=action('',()=>openFavorite(f),'row'),main=mk('div','r-main');
+    main.append(mk('div','r-t',f.name),mk('div','r-s',category(f.category)[2]+(f.note?' · '+f.note:'')));
+    row.append(mk('span','fav-icon',symbolOf(f)),main);b.append(row);
+  });
+}
+function openFavorite(point,edit=false){
+  const existing=store.get('favs',[]).find(f=>exactPoint(f,point));
+  const f=existing||point;
+  openSheet('Yıldızlı yerler',edit?'Yeri düzenle':f.name);
+  const b=$('#s-body'),acts=mk('div','s-actions');
+  if(existing&&!edit){
+    b.append(mk('div','fav-desc',symbolOf(f)+' '+category(f.category)[2]+(f.note?'\n'+f.note:'')));
+    acts.append(action(dest?'Durak ekle':'Rota oluştur',()=>dest?addStop(f):chooseDestination(f),'primary wide'),
+      action('Düzenle',()=>openFavorite(f,true)),action('Haritada gör',()=>{closeSheet();if(dest)compactPreview(true,false);map.easeTo({center:[f.lon,f.lat],zoom:16,padding:{top:0,bottom:dest?150:0,left:0,right:0}});}));
+    b.append(acts);return;
+  }
+  const name=mk('input','edit-control'),note=mk('textarea','edit-control');
+  name.value=f.name==='İşaretlenen nokta'?'':f.name;name.maxLength=120;
+  note.value=f.note||'';note.rows=3;note.maxLength=600;note.placeholder='Örn. Motor parkı var, göle bakıyor.';
+  const cat=categoryChoice(category(f.category)[0]);
+  const icons=choice([['','Kategori simgesi'],...[...categories.map(c=>c[1]),'🏍️','❤️','📍','🌊','🍔','🌲','📷'].map(i=>[i,i])],f.icon||'');
+  b.append(field('Yer adı',name),field('Kategori',cat),field('Simge',icons),field('Açıklama',note));
+  function update(remove){
+    const list=store.get('favs',[]).filter(x=>!exactPoint(x,f));
+    if(!remove){
+      if(!name.value.trim()){name.focus();return;}
+      list.unshift({name:name.value.trim(),lat:f.lat,lon:f.lon,category:cat.value,icon:icons.value,note:note.value.trim()});
+    }
+    if(!store.set('favs',list)){toast('Depolama alanı dolu. Değişiklik kaydedilemedi.');return;}
+    if(!remove&&dest&&exactPoint(dest,f)){dest.name=list[0].name;$('#p-name').textContent=dest.name;}
+    renderChips();closeSheet();toast(remove?'Yıldız kaldırıldı':'Yıldızlı yer kaydedildi');
+  }
+  acts.append(action('Kaydet',()=>update(false),'primary wide'));
+  if(existing)acts.append(action('Yıldızı kaldır',()=>{if(confirm(f.name+' silinsin mi?'))update(true);},'secondary wide'));
+  b.append(acts);
+}
+$('#p-fav').onclick=()=>{if(dest)openFavorite(dest,true);};
 
 /* ================= routing ================= */
 // Ana yollar: main roads, few turns, no residential shortcuts (default)
@@ -1607,7 +1723,7 @@ function showTollSheet(R){
 /* ================= preview ================= */
 function setUI(s){
   const prev = document.body.dataset.ui;
-  if(s!=='preview')previewPassages(null);
+  if(s!=='preview')previewPassages(null);else compactPreview(true,false);
   document.body.dataset.ui = s; updateCenterBtn();
   if(prev !== s){ refreshCamMarkers(); renderCamInfo(); if(s === 'idle' && pos) loadNearCams(pos); }
 }
@@ -1708,8 +1824,10 @@ function fitRoute(){
   if(!route) return;
   const b = new maplibregl.LngLatBounds();
   routes.forEach(r => r.coords.forEach(c => b.extend(c)));
-  const sheet = $('#preview').getBoundingClientRect().height || 320;
-  map.fitBounds(b, {padding:{top:60, bottom:sheet + 30, left:40, right:80}, bearing:0, pitch:0, duration:700, maxZoom:16});
+  const rect=panel.getBoundingClientRect(), side=innerHeight<=500 && rect.width;
+  const sheet=Math.min(rect.height,innerHeight-115);
+  if(map.setPadding)map.setPadding({top:0,bottom:0,left:0,right:0});
+  map.fitBounds(b, {padding:side?{top:30,bottom:30,left:74,right:rect.width+16}:{top:54,bottom:sheet+18,left:25,right:76}, bearing:0, pitch:0, duration:700, maxZoom:16});
 }
 function renderStops(){
   stopMarkers.forEach(m => m.remove()); stopMarkers = [];
@@ -2573,14 +2691,83 @@ function openStats(period = 'month'){
 }
 
 /* ================= GPX routes ================= */
+// Source records link to the publisher. The rider imports the actual GPX from there.
+const sharedTours=[
+ ['food','Kireçocağı – Kadıncık Barajı – Yüreğir','2026 · 196 km · Kahvaltı · Enduro','enduro-motosiklet-rotalari/kirecocagi-kadincik-baraji-yuregir-270585668'],
+ ['fuel','Boztepe – Perşembe · Yakıt molası','2026 · 42 km · Ordu','motorsikletcilik-rotalari/boztepe-persembe-251244191'],
+ ['camp','Gerede – Çukur · Şirinyazı','2026 · 124 km · Arazi','arazi-motorsikleti-rotalari/tet4-s1-272505260'],
+ ['camp','Görükle – Alaçam Kamp Alanı','2025 · 59 km · Bursa','motorsikletcilik-rotalari/gorukle-alacam-kamp-alani-naked-motor-209602263'],
+ ['food','Muratbey – Kıyıköy · Köy kahvaltısı','2024 · 114 km · Trakya','motorsikletcilik-rotalari/muratbey-kiyikoy-188166117'],
+ ['food','Güzelbahçe – Kavacık – Uzundere','2024 · 39 km · Kahvaltı · İzmir','motorsikletcilik-rotalari/guzelbahce-kavacik-tirazli-uzundere-177302325'],
+ ['rest','Eskihisar – Pamukova · Metin Dinlenme Tesisleri','2024 · 157 km · Kısmen TET / arazi','motorsikletcilik-rotalari/eskihisar-pamukova-kismi-tet-rotasi-part-1-175556660'],
+ ['view','Şile – Teke – Hacıllı – Darlık','2023 · 113 km · Viraj ve mola · İstanbul','motorsikletcilik-rotalari/sile-teke-hacilli-darlik-istanbul-139177108']
+];
+function inferCategories(text){
+  const s=fold(text);
+  return [['camp',/kamp|camp|cadir/],['cafe',/cafe|kafe|kahve|coffee/],['food',/yemek|kahvalti|restoran|restaurant|food|lokanta|kebap|kofte/],
+    ['view',/manzara|seyir|viewpoint|scenic|selale/],['rest',/dinlenme|mola|rest area|services|piknik|picnic/],
+    ['fuel',/akaryakit|benzin|fuel|petrol/],['hotel',/otel|pansiyon|lodging/],['service',/servis|repair/]].filter(([,re])=>re.test(s)).map(([id])=>id);
+}
+function tourTags(g){
+  const tags=g.tags||inferCategories(g.name);
+  return tags.length?tags:['star'];
+}
 function parseGpx(text){
-  const doc = new DOMParser().parseFromString(text, 'application/xml');
-  if(doc.querySelector('parsererror')) throw new Error('GPX okunamadı');
-  const get = sel => [...doc.getElementsByTagName(sel)].map(n => [+n.getAttribute('lon'), +n.getAttribute('lat')]).filter(p => !isNaN(p[0]) && !isNaN(p[1]));
-  let pts = get('trkpt'); if(pts.length < 2) pts = get('rtept'); if(pts.length < 2) pts = get('wpt');
-  if(pts.length < 2) throw new Error('Dosyada rota noktası yok');
-  const nameEl = doc.querySelector('trk > name, rte > name, metadata > name, name');
-  return {name:(nameEl && nameEl.textContent.trim()) || 'GPX rota', pts};
+  if(text.length>12000000 || /<!DOCTYPE/i.test(text))throw Error('Dosya çok büyük veya desteklenmiyor');
+  const doc=new DOMParser().parseFromString(text,'application/xml');
+  if(doc.querySelector('parsererror')||doc.documentElement.localName!=='gpx')throw Error('GPX okunamadı');
+  const nodes=tag=>Array.from(doc.getElementsByTagNameNS('*',tag));
+  const read=(n,tag)=>Array.from(n?.children||[]).find(c=>c.localName===tag)?.textContent.trim()||'';
+  const coord=(n,key)=>n.getAttribute(key)?.trim()?Number(n.getAttribute(key)):NaN;
+  const points=tag=>nodes(tag).map(n=>({n,lon:coord(n,'lon'),lat:coord(n,'lat')})).filter(validPlace);
+  const w=points('wpt');
+  let pts=points('trkpt');if(pts.length<2)pts=points('rtept');if(pts.length<2)pts=w;
+  if(pts.length<2)throw Error('En az iki geçerli rota noktası gerekiyor');
+  const head=nodes('trk')[0]||nodes('rte')[0]||nodes('metadata')[0];
+  const name=(read(head,'name')||read(nodes('metadata')[0],'name')||'GPX rota').slice(0,140);
+  const places=w.map(({n,lat,lon})=>{
+    const name=read(n,'name').slice(0,120)||'GPX noktası',note=read(n,'desc').slice(0,600);
+    const category=inferCategories([name,read(n,'type'),read(n,'sym'),note].join(' '))[0]||'star';
+    return {name,lat,lon,note,category};
+  });
+  const tags=[...new Set([...inferCategories(name+' '+read(head,'desc')), ...places.map(p=>p.category).filter(t=>t!=='star')])];
+  return {name,pts:pts.map(p=>[p.lon,p.lat]),places,tags};
+}
+function sharedList(b,filter){
+  b.append(mk('h3',null,'Paylaşılan motosiklet rotaları'),mk('div','r-s','Wikiloc · 23.12.2026 seçkisi. Kaydı açıp GPX indir, ardından dosyayı yükle. Üyelik gerekebilir. Yol ve tesis durumunu kontrol et.'));
+  for(const [id,title,sub,path] of sharedTours){
+    if(filter && id!==filter)continue;
+    const a=mk('a','row'),main=mk('div','r-main');
+    a.href='https://tr.wikiloc.com/'+path;a.target='_blank';a.rel='noopener noreferrer';
+    main.append(mk('div','r-t',title),mk('div','r-s',category(id)[2]+' · '+sub));
+    a.append(mk('span','fav-icon',category(id)[1]),main,mk('span',null,'↗'));b.append(a);
+  }
+  const link=mk('a','row','Wikiloc’ta diğer motosiklet rotaları ↗');link.href='https://tr.wikiloc.com/rotalari/motorsikletcilik/turkiye';link.target='_blank';link.rel='noopener noreferrer';b.append(link);
+}
+function gpxPlaces(g,filter=''){
+  openSheet('GPX durakları',g.name);
+  const b=$('#s-body'),sel=categoryChoice(filter,true);
+  sel.onchange=()=>gpxPlaces(g,sel.value);b.append(sel);
+  const points=(g.places||[]).filter(p=>!filter||p.category===filter);
+  if(!points.length)b.append(mk('p','s-msg','Bu kategoride dosyaya işlenmiş durak yok.'));
+  for(const p of points){
+    const row=mk('div','row'),main=mk('div','r-main');
+    main.append(mk('div','r-t',symbolOf(p)+' '+p.name),mk('div','r-s',category(p.category)[2]));
+    row.append(main,action('Yıldızla',()=>openFavorite(p,true),'act'),action('Git',()=>chooseDestination(p),'act'));b.append(row);
+  }
+  b.append(action('Listeye dön',()=>openGpx()));
+}
+function gpxCategoryEditor(g){
+  openSheet('Rota kategorileri',g.name);
+  const b=$('#s-body'),selected=new Set(tourTags(g));
+  for(const [id,icon,label] of categories){
+    const l=mk('label','row'),box=mk('input');box.type='checkbox';box.checked=selected.has(id);
+    box.onchange=()=>box.checked?selected.add(id):selected.delete(id);l.append(box,mk('span',null,icon+' '+label));b.append(l);
+  }
+  b.append(action('Kaydet',()=>{
+    const list=store.get('gpx',[]).map(x=>x.id===g.id?{...x,tags:[...selected]}:x);
+    if(store.set('gpx',list))openGpx();else toast('Yeterli alan yok');
+  },'primary'));
 }
 function simplifyByDistance(pts, minGap){
   const out = [pts[0]]; let last = pts[0];
@@ -2591,12 +2778,78 @@ function simplifyByDistance(pts, minGap){
   return out;
 }
 function trackLength(pts){ let d = 0; for(let i = 1; i < pts.length; i++) d += hav({lat:pts[i-1][1], lon:pts[i-1][0]}, {lat:pts[i][1], lon:pts[i][0]}); return d; }
-function saveGpx(g){
+const stopQueries={
+  camp:'["tourism"~"^(camp_site|caravan_site)$"]',food:'["amenity"~"^(restaurant|fast_food)$"]',
+  cafe:'["amenity"="cafe"]',view:'["tourism"="viewpoint"]',rest:'["highway"~"^(services|rest_area)$"]',
+  fuel:'["amenity"="fuel"]',hotel:'["tourism"~"^(hotel|motel|hostel)$"]'
+};
+function trackSections(pts){
+  const sections=[];let path=[pts[0]],km=0;
+  for(let i=1;i<pts.length;i++){
+    const a=pts[i-1],b=pts[i];
+    if(!validPlace({lat:b[1],lon:b[0]})||!validPlace({lat:a[1],lon:a[0]}))throw Error('GPX konumu geçersiz');
+    km+=hav({lat:a[1],lon:a[0]},{lat:b[1],lon:b[0]})/1000;
+    path.push(b);
+    if(km>=50||path.length>=120||i===pts.length-1){sections.push(path);path=[b];km=0;}
+  }
+  return sections;
+}
+function liveStops(g,idx=0,id='camp'){
+  const parts=trackSections(g.pts),b=$('#s-body');
+  openSheet('GPX · Rota çevresi','Yol üzerindeki yerler');
+  const section=choice(parts.map((p,i)=>[String(i),'Bölüm '+(i+1)+' / '+parts.length+' · '+fmtDist(trackLength(p))]),String(idx));
+  const sel=choice(Object.keys(stopQueries).map(k=>[k,category(k)[1]+' '+category(k)[2]]),id);
+  section.onchange=sel.onchange=()=>liveStops(g,+section.value,sel.value);
+  b.append(section,sel,mk('div','r-s','Ara dediğinde seçili rota bölümünün koordinatları OpenStreetMap Overpass servisine gönderilir. İzden en fazla 1 km uzaktaki yerler aranır. Erişim ve çalışma saatlerini kontrol et.'));
+  const results=mk('div'),go=action('Ara',async()=>{
+    const seq=fuelSeq;go.disabled=true;results.textContent='Aranıyor…';
+    try{
+      const line=parts[idx].map(([x,y])=>y.toFixed(5)+','+x.toFixed(5)).join(',');
+      const data=await overpass('[out:json][timeout:16];nwr'+stopQueries[id]+'(around:1000,'+line+');out center 60;',18000);
+      if(seq!==fuelSeq)return;
+      const points=(data.elements||[]).map(e=>({lat:e.lat??e.center?.lat,lon:e.lon??e.center?.lon,category:id,name:e.tags?.name||category(id)[2]})).filter(validPlace);
+      results.textContent=points.length?'':'Bu bölümde kayıt bulunamadı.';
+      for(const p of points){
+        const row=mk('div','row'),main=mk('div','r-main');
+        main.append(mk('div','r-t',symbolOf(p)+' '+p.name),mk('div','r-s',p.lat.toFixed(4)+', '+p.lon.toFixed(4)));
+        row.append(main,action('Yıldızla',()=>openFavorite(p,true),'act'),action('Git',()=>chooseDestination(p),'act'));results.append(row);
+      }
+    }catch{results.textContent='Arama tamamlanamadı. Daha sonra tekrar dene.';}
+    finally{go.disabled=false;}
+  },'secondary');
+  b.append(go,results,action('Listeye dön',()=>openGpx()));
+}
+async function importGpxUrl(previous){
+  const raw=prompt('Herkese açık doğrudan GPX dosya bağlantısı (HTTPS)',previous?.url||'');
+  if(!raw)return;
+  const seq=fuelSeq;
+  try{
+    const u=new URL(raw);
+    if(u.protocol!=='https:'||u.username||u.password)throw Error();
+    toast('GPX indiriliyor…');
+    const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),16000);
+    let text;
+    try{
+      const res=await fetch(u.href,{credentials:'omit',referrerPolicy:'no-referrer',cache:'no-store',signal:controller.signal});
+      if(!res.ok||Number(res.headers.get('content-length'))>12000000)throw Error();
+      text=await res.text();
+    }finally{clearTimeout(timer);}
+    if(seq!==fuelSeq)return;
+    const g=parseGpx(text);
+    g.url=u.href;
+    if(previous && !confirm('“'+g.name+'” ile kayıtlı rotayı güncellemek istiyor musun?'))return;
+    saveGpx(g,previous?.id);openGpx();toast('GPX kaydedildi');
+  }catch(e){toast(e.message?.startsWith('Depolama')?e.message:'Doğrudan GPX alınamadı. Kaynak erişime izin vermiyorsa dosyayı indirip yükle.',6000);}
+}
+function saveGpx(g,updateId){
   let gap = 15, pts = g.pts;
   while(pts.length > 1500){ gap *= 2; pts = simplifyByDistance(g.pts, gap); }
-  const item = {id:Date.now(), name:g.name, pts:pts.map(p => [+p[0].toFixed(5), +p[1].toFixed(5)]), dist:Math.round(trackLength(pts))};
-  const list = [item, ...store.get('gpx', [])].slice(0, 15);
-  while(list.length && !store.set('gpx', list)) list.pop();
+  const list=store.get('gpx',[]);
+  const item={id:list.reduce((id,x)=>Math.max(id,Number(x.id)+1||0),Date.now()),name:g.name,tags:tourTags(g),places:g.places||[],pts:pts.map(p=>[+p[0].toFixed(5),+p[1].toFixed(5)]),dist:Math.round(trackLength(pts))};
+  if(g.url)item.url=g.url;
+  const old=updateId!=null?list.find(x=>x.id===updateId):list.find(x=>x.name===item.name && JSON.stringify(x.pts)===JSON.stringify(item.pts));
+  if(old){if(old.url&&!item.url)item.url=old.url;if(!item.places.length&&!updateId)item.places=old.places||[];item.id=old.id;item.tags=[...new Set([...tourTags(old),...item.tags])];}
+  if(!store.set('gpx',[item,...list.filter(x=>x!==old)]))throw Error('Depolama alanı dolu. Eski rotalar korundu.');
   return item;
 }
 function gpxVia(g){
@@ -2622,18 +2875,27 @@ function startGpx(g, fromNearest){
   const v = [start, ...gpxVia(part)];
   chooseDestination({name:g.name, lat:end[1], lon:end[0]}, {via:v, gpx:pts});
 }
-function openGpx(){
+function openGpx(filter=''){
   openSheet('GPX', 'GPX rotalarım');
   const b = $('#s-body');
   const input = document.createElement('input'); input.type = 'file'; input.accept = '.gpx,application/gpx+xml,application/xml,text/xml,application/octet-stream'; input.hidden = true;
-  input.onchange = async () => {
-    const f = input.files && input.files[0]; if(!f) return;
-    try{ const g = parseGpx(await f.text()); const item = saveGpx(g); toast(`"${item.name}" eklendi · ${fmtDist(item.dist)}`); openGpx(); }
-    catch(e){ toast('GPX yüklenemedi: ' + e.message, 5000); }
+  input.multiple=true;
+  input.onchange=async()=>{
+    const seq=fuelSeq;let count=0,fail=0,err='';
+    for(const f of Array.from(input.files||[])){
+      try{
+        if(f.size>12000000)throw Error('Dosya 12 MB sınırını aşıyor');
+        saveGpx(parseGpx(await f.text()));count++;
+      }catch(e){fail++;err=e.message;}
+    }
+    if(seq===fuelSeq)openGpx();
+    toast(count+' GPX işlendi'+(fail?' · '+fail+' hata · '+err:''),5000);
   };
   const add = mk('button', 'primary wide', 'GPX dosyası yükle'); add.onclick = () => input.click();
-  const acts = mk('div', 's-actions'); acts.append(add); b.append(input, acts);
-  const list = store.get('gpx', []);
+  const acts = mk('div', 's-actions'); acts.append(add,action('GPX bağlantısından al',()=>importGpxUrl(),'secondary wide')); b.append(input, acts);
+  const sel=categoryChoice(filter,true);sel.onchange=()=>openGpx(sel.value);b.append(sel);
+  const list=store.get('gpx',[]).filter(g=>!filter||tourTags(g).includes(filter));
+  b.append(mk('div','eyebrow','Telefondaki rotalar · '+list.length));
   if(!list.length) b.append(mk('p', 's-msg', 'Paylaşılan tur rotalarını (.gpx) Dosyalar uygulamasından seçip yükleyebilirsin. Rota boyunca sesli yönlendirme yapılır, kesik turuncu çizgi orijinal rotayı gösterir.'));
   list.forEach(g => {
     const row = mk('div', 'row'), m = mk('div', 'r-main');
@@ -2650,11 +2912,17 @@ function openGpx(){
       const sh = mk('button', 'secondary', 'Haritada göster'); sh.onclick = () => { closeSheet(); gpxShown = g.pts; drawRoute(); const bd = new maplibregl.LngLatBounds(); g.pts.forEach(p => bd.extend(p)); map.fitBounds(bd, {padding:60, duration:600}); };
       const del = mk('button', 'secondary', 'Sil');
       del.onclick = () => { if(!del.dataset.c){ del.dataset.c = 1; del.textContent = 'Silinsin mi?'; return; } store.set('gpx', store.get('gpx', []).filter(x => x.id !== g.id)); openGpx(); };
-      const back = mk('button', 'secondary wide', 'Listeye dön'); back.onclick = openGpx;
+      const back = mk('button', 'secondary wide', 'Listeye dön'); back.onclick = ()=>openGpx(filter);
+      a2.append(action('Yol üzerinde yer ara',()=>liveStops(g),'secondary wide'));
+      if(g.url)a2.append(action('Kaynaktan güncelle',()=>importGpxUrl(g),'secondary wide'));
+      a2.append(action('Kategorileri düzenle',()=>gpxCategoryEditor(g),'secondary wide'));
+      if(g.places?.length)a2.append(action('GPX durakları · '+g.places.length,()=>gpxPlaces(g),'secondary wide'));
       a2.append(s1, s2, sh, del, back); bb.append(mk('p', 's-msg', fmtDist(g.dist) + ' · ' + g.pts.length + ' nokta'), a2);
     };
+    m.append(mk('div','r-s',tourTags(g).map(id=>category(id)[1]+' '+category(id)[2]).join(' · ')));
     row.append(m, more, go); b.append(row);
   });
+  sharedList(b,filter);
 }
 
 /* ================= add a stop (any place) ================= */
@@ -2772,7 +3040,8 @@ function openMenu(){
     ['İstatistikler', 'Km, hız, yakıt ve masraf', () => openStats('month')],
     ['Yakıt', fi ? `Menzil ${Math.round(fi.range)} km · %${Math.round(fi.pct*100)}` : 'Depo ve tüketim', openFuelStatus],
     ['Bakım', dueCount ? `${dueCount} kalem yaklaşıyor` : (km == null ? 'Kilometreyi gir' : fmtKm(km)), openMaint],
-    ['GPX rotalarım', 'Tur rotası yükle ve sür', openGpx],
+    ['Yıldızlı yerler','Kategori, simge ve notlar',()=>openFavorites()],
+    ['GPX rotalarım', 'Paylaşılan turlar ve duraklar', ()=>openGpx()],
     ['Ayarlar', 'Hız, radar, ses, görünüm', openSettings],
     ['Yedekleme', 'Verileri dosyaya kaydet', openBackup]
   ].forEach(([t, s, fn]) => { const c = mk('button', 'menu-tile'); c.append(mk('b', null, t), mk('span', null, s)); c.onclick = fn; grid.append(c); });
@@ -3377,7 +3646,7 @@ if(!window.matchMedia('(display-mode: standalone)').matches && /iPhone|iPad/.tes
   store.set('hintShown', true);
   setTimeout(() => toast('Uygulama gibi kullanmak için: Paylaş › Ana Ekrana Ekle', 7000), 1500);
 }
-const WHATS_NEW = 'İlçe bazlı işletme araması, sürüş profilleri, geçiş seçimi, hava ve eğim, yakıt planı, çevrimdışı rota, interkom ve aylık giderler eklendi.';
+const WHATS_NEW = 'Harita için paneli aşağı çek. Yıldızlı yerlerine simge ve not ekle. GPX rotalarını ve durakları kategoriye göre keşfet.';
 const seenVersion = store.get('seenVersion', null);
 if(seenVersion && seenVersion !== VERSION) setTimeout(() => toast('MotoNav ' + VERSION + ' — ' + WHATS_NEW, 9000), 1200);
 store.set('seenVersion', VERSION);
