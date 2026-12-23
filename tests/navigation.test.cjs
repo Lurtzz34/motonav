@@ -12,7 +12,7 @@ const $ = id => {
   if(!elements.has(id)) elements.set(id,{textContent:'',hidden:false,style:{},firstElementChild:{style:{}},setAttribute(){},classList:{toggle(){},remove(){}},dataset:{}});
   return elements.get(id);
 };
-const ctx = vm.createContext({console, $, Date, Math, store:{get:(k,d)=>db.has(k)?structuredClone(db.get(k)):d,set:(k,v)=>{db.set(k,structuredClone(v));return true}},
+const ctx = vm.createContext({console, $, Date, Math, settings:{}, store:{get:(k,d)=>db.has(k)?structuredClone(db.get(k)):d,set:(k,v)=>{db.set(k,structuredClone(v));return true}},
   navigator:{onLine:true}, document:{body:{dataset:{ui:'nav'}}}, setTimeout(){}, clearTimeout(){}, setInterval(){},
   drawRoute(){}, setIcon(){}, updateLimit(){}, updateCameras(){}, checkFuelDuring(){}, renderStops(){}, saveActiveNav(){},
   speak(){}, toast(){}, loadNearCams(){}, onRouteChanged(){}, clearSafety(){}, estimateTolls(){return null},
