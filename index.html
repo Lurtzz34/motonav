@@ -277,6 +277,14 @@ input{-webkit-user-select:text;user-select:text}
 .s-msg{color:var(--muted);padding:6px 2px;margin:0;line-height:1.45}
 @media (prefers-reduced-motion:reduce){.micon .ico{transition:none}#limit.over{animation:none}}
 @media (min-width:700px){.mdist{font-size:64px}}
+#preview{max-height:68dvh;overflow-y:auto;gap:9px}
+#preview>*{flex-shrink:0}
+#preview .actions{position:sticky;bottom:0;background:var(--panel);padding:5px 0}
+#p-bike{font-size:14px;font-weight:600;color:var(--muted)}
+#p-bike.low{color:var(--danger)}
+#results a{padding:12px;color:var(--route)}
+#q{font-size:16px}
+@media(max-width:390px){#preview .secondary{padding:0 10px;min-width:48px}#p-go{font-size:17px}}
 </style>
 </head>
 <body data-ui="idle">
@@ -285,7 +293,8 @@ input{-webkit-user-select:text;user-select:text}
 <section id="top" class="only-idle">
   <div class="searchbar">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 21 21"/></svg>
-    <input id="q" type="search" placeholder="Nereye gidiyoruz?" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="search" aria-label="Adres ara">
+    <input id="q" type="search" placeholder="Yer, adres veya konum linki" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="search" aria-label="Adres ara">
+    <button id="q-search" class="iconbtn" style="color:var(--route);font-weight:700">Ara</button>
     <button id="q-clear" class="iconbtn" hidden aria-label="Aramayı temizle"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
   </div>
   <ul id="results" hidden></ul>
@@ -312,6 +321,7 @@ input{-webkit-user-select:text;user-select:text}
   <button id="p-retry" class="secondary" hidden>Rotayı tekrar hesapla</button>
   <button id="p-toll" class="toll-row" hidden></button>
   <div id="p-cams" class="cam-row" hidden></div>
+  <div id="p-bike" class="r-s" hidden></div>
   <div id="p-alts" hidden></div>
   <div class="seg" id="p-style" role="group" aria-label="Rota tipi">
     <button data-style="main">Ana yollar</button><button data-style="side">Ara sokaklar</button><button data-style="curvy">Virajlı</button>
@@ -365,7 +375,7 @@ input{-webkit-user-select:text;user-select:text}
 
 <script>
 'use strict';
-const VERSION = '1.9.0';
+const VERSION = '1.10.0';
 
 /* ================= helpers ================= */
 const $ = s => document.querySelector(s);
@@ -650,6 +660,7 @@ function onGeo(p){
     heading:p.coords.heading, speed:p.coords.speed, t:p.timestamp || Date.now()});
 }
 function onGeoErr(e){
+  if(e.code===1 && watchId!=null){navigator.geolocation.clearWatch(watchId);watchId=null;}
   if(e.code === 1) toast('Konum izni kapalı. iPhone: Ayarlar › Gizlilik › Konum Servisleri › Safari Web Siteleri › "Kullanırken" seç.', 9000);
   else if(!pos) toast('Konum bekleniyor… Açık alanda daha hızlı bulunur.', 4000);
 }
@@ -807,19 +818,27 @@ $('#btn-view').onclick = () => {
 };
 renderViewBtn();
 $('#btn-center').onclick = () => {
-  if(!pos){ toast('Konum henüz bulunmadı.'); startGPS(); return; }
+  if(!freshFix(pos) && !demoMode){
+    if(watchId!=null){navigator.geolocation.clearWatch(watchId);watchId=null;}
+    toast('Güncel konum bekleniyor…');startGPS();
+    waitPos().then(f=>{if(f && !navigating && !dest) map.easeTo({center:[f.lon,f.lat],zoom:15});});
+    return;
+  }
   if(navigating){ follow = true; updateCenterBtn(); $('#btn-overview').classList.remove('on'); camera(pos); }
   else map.easeTo({center:[pos.lon, pos.lat], zoom:Math.max(map.getZoom(), 15), bearing:0, pitch:0, duration:600});
 };
 
 /* ================= search ================= */
+$('#q-search').onclick=()=>{doSearch.cancel();runSearch(true);};
 const qEl = $('#q');
 let searchSeq = 0;
-qEl.addEventListener('input', () => { $('#q-clear').hidden = !qEl.value; doSearch(); });
+qEl.addEventListener('input', () => { searchSeq++; $('#q-clear').hidden = !qEl.value; doSearch(); });
 qEl.addEventListener('focus', () => { if(qEl.value.trim().length >= 3) $('#results').hidden = false; });
-qEl.addEventListener('keydown', e => { if(e.key === 'Enter'){ e.preventDefault(); runSearch(); } });
-$('#q-clear').onclick = () => { qEl.value = ''; $('#q-clear').hidden = true; $('#results').hidden = true; qEl.focus(); };
-const doSearch = debounce(runSearch, 380);
+qEl.addEventListener('keydown', e => { if(e.key === 'Enter'){ e.preventDefault(); doSearch.cancel(); runSearch(true); } });
+$('#q-clear').onclick = () => { searchSeq++; doSearch.cancel(); qEl.value = ''; $('#q-clear').hidden = true; $('#results').hidden = true; qEl.focus(); };
+let searchTimer;
+function doSearch(){doSearch.cancel();searchTimer=setTimeout(()=>runSearch(false),450);}
+doSearch.cancel=()=>clearTimeout(searchTimer);
 
 // Search asks two geocoders at once, merges them and ranks: exact name match first, then places near you.
 const TR_FOLD = {'ç':'c','ğ':'g','ı':'i','i̇':'i','ö':'o','ş':'s','ü':'u','â':'a','î':'i','û':'u'};
@@ -852,10 +871,10 @@ function scoreHit(h, q){
 }
 async function searchPhoton(q){
   const bias = pos ? `&lat=${pos.lat}&lon=${pos.lon}` : '&lat=41.02&lon=28.97';
-  const r = await fetchT(`https://photon.komoot.io/api/?q=${encodeURIComponent(q)}&limit=10${bias}&location_bias_scale=0.3`, 8000);
+  const r = await fetchT(`https://photon.komoot.io/api/?q=${encodeURIComponent(q)}&limit=24${bias}&location_bias_scale=0.3`, 8000);
   if(!r.ok) throw new Error('photon');
   const j = await r.json();
-  return (j.features || []).map(ft => {
+  return (j.features || []).filter(ft => ft.geometry?.coordinates && (!ft.properties?.countrycode || ft.properties.countrycode.toUpperCase()==='TR')).map(ft => {
     const p = ft.properties || {};
     const street = [p.street, p.housenumber].filter(Boolean).join(' ');
     const name = p.name || street || p.district || p.city || 'Adsız yer';
@@ -867,7 +886,7 @@ async function searchPhoton(q){
 }
 async function searchNominatim(q){
   const vb = pos ? `&viewbox=${pos.lon-0.6},${pos.lat+0.45},${pos.lon+0.6},${pos.lat-0.45}` : '&viewbox=28.3,41.4,29.6,40.8';
-  const r = await fetchT(`https://nominatim.openstreetmap.org/search?format=jsonv2&limit=8&countrycodes=tr&accept-language=tr${vb}&q=${encodeURIComponent(q)}`, 8000);
+  const r = await fetchT(`https://nominatim.openstreetmap.org/search?format=jsonv2&limit=16&countrycodes=tr&accept-language=tr${vb}&q=${encodeURIComponent(q)}`, 8000);
   if(!r.ok) throw new Error('nominatim');
   const n = await r.json();
   return n.map(x => {
@@ -876,59 +895,112 @@ async function searchNominatim(q){
       kind:PLACE_KIND[x.type] || PLACE_KIND[x.addresstype] || '', poi:POI_KEYS.includes(x.category) && !!x.name, src:'n'};
   });
 }
-// Map links pasted from Apple Maps, Google Maps or OpenStreetMap: take the coordinates straight from the link.
+const validPlace = h => !!h && Number.isFinite(h.lat) && Number.isFinite(h.lon) && Math.abs(h.lat)<=90 && Math.abs(h.lon)<=180;
+function pairOf(value){
+  const s=String(value || '').trim().replace(/^loc:/i,'');
+  const m=s.match(/^([+-]?\d{1,2}(?:\.\d+)?)\s*[,; ]\s*([+-]?\d{1,3}(?:\.\d+)?)(?:\s*\(.*\))?$/)
+    || s.match(/^([+-]?\d{1,2},\d+)\s*[; ]\s*([+-]?\d{1,3},\d+)$/);
+  if(!m) return null;
+  const h={lat:Number(m[1].replace(',','.')),lon:Number(m[2].replace(',','.'))};
+  return validPlace(h) ? h : null;
+}
 function parseMapLink(text){
-  const t = text.trim();
-  if(!/^(https?:\/\/|maps\.|www\.)/i.test(t) && !/maps\.apple|google\.[a-z.]+\/maps|goo\.gl|openstreetmap/i.test(t)) return null;
-  let url; try{ url = new URL(/^https?:/i.test(t) ? t : 'https://' + t); }catch(e){ return null; }
-  if(/(^|\.)goo\.gl$/i.test(url.hostname)) return {short:true};
-  const P = url.searchParams, num = '(-?\\d{1,3}\\.\\d+)';
-  const pair = v => { const m = (v || '').match(new RegExp('^\\s*' + num + '\\s*,\\s*' + num)); return m ? {lat:+m[1], lon:+m[2]} : null; };
-  let c = pair(P.get('coordinate')) || pair(P.get('ll')) || pair(P.get('q')) || pair(P.get('destination')) || pair(P.get('query')) || pair(P.get('daddr')) || pair(P.get('sll'));
-  if(!c && P.get('mlat')) c = {lat:+P.get('mlat'), lon:+P.get('mlon')};
-  if(!c){ const m = url.href.match(new RegExp('@' + num + ',' + num)); if(m) c = {lat:+m[1], lon:+m[2]}; }
-  if(!c){ const m = url.href.match(new RegExp('!3d' + num + '!4d' + num)); if(m) c = {lat:+m[1], lon:+m[2]}; }
-  if(!c || Math.abs(c.lat) > 90 || Math.abs(c.lon) > 180) return {bad:true};
-  let name = P.get('name') || P.get('q') || '';
-  if(!name){ const m = url.pathname.match(/\/place\/([^/@]+)/); if(m) name = decodeURIComponent(m[1].replace(/\+/g, ' ')); }
-  if(!name || pair(name)) name = (P.get('address') || '').split(',')[0] || 'Paylaşılan konum';
-  return {name, sub:P.get('address') || 'Harita linkinden', lat:c.lat, lon:c.lon, kind:'Link'};
+  const raw=text.match(/(?:https?:\/\/|geo:|maps:\/\/|(?:www\.|maps\.)?(?:google\.com(?:\.tr)?|maps\.apple\.com|openstreetmap\.org)\/)[^\s<>]+/i);
+  if(!raw) return null;
+  let url;
+  try{url=new URL(/^[a-z]+:/i.test(raw[0]) ? raw[0] : 'https://'+raw[0]);}catch{return {bad:true};}
+  const P=url.searchParams, host=url.hostname;
+  if(/(^|\.)(goo\.gl|maps\.app|maps\.apple)$/i.test(host)) return {short:true,url:url.href};
+  let path;
+  try{path=decodeURIComponent(url.pathname.replace(/\+/g,' '));}catch{return {bad:true};}
+  const pins=[...path.matchAll(/!3d(-?[\d.]+)!4d(-?[\d.]+)/g)];
+  const pin=pins.at(-1), view=path.match(/@(-?[\d.]+),(-?[\d.]+)/);
+  const osm=url.hash.match(/map=\d+(?:\.\d+)?\/(-?[\d.]+)\/(-?[\d.]+)/);
+  const place=path.match(/\/place\/([^/@!]+)/)?.[1];
+  const directions=path.split('/dir/')[1]?.split('/').filter(x=>x && !/^(@|data=|!)/.test(x)).at(-1);
+  const label=P.get('destination') || P.get('daddr') || directions || P.get('query') || P.get('q') || place || P.get('address');
+  const ll=P.get('ll')?.split(',');
+  const yandex=/(^|\.)yandex\./i.test(host);
+  const pt=P.get('pt')?.split(',');
+  let c=pairOf(P.get('destination')) || pairOf(P.get('daddr')) || pairOf(P.get('coordinate')) ||
+    (pin && pairOf(pin[1]+','+pin[2])) || pairOf(directions) || pairOf(P.get('query')) || pairOf(P.get('q')) ||
+    pairOf(place) || pairOf(P.get('mlat')+','+P.get('mlon')) ||
+    (yandex && pt && pairOf(pt[1]+','+pt[0])) ||
+    (ll && pairOf(yandex ? ll[1]+','+ll[0] : P.get('ll'))) ||
+    (url.protocol==='geo:' && pairOf(path)) || (osm && pairOf(osm[1]+','+osm[2]));
+  if(!c && label && !/^[\d.,+\s-]+$/.test(label)) return {query:label};
+  if(!c && view && !label) c=pairOf(view[1]+','+view[2]);
+  if(!c) return {bad:true};
+  return {...c,name:P.get('name') || (label && !pairOf(label) ? label : 'Paylaşılan konum'),sub:P.get('address') || [c.lat,c.lon].join(', '),kind:'Konum'};
 }
-async function geocode(q){
-  const m = q.match(/^\s*(-?\d{1,2}(?:\.\d+)?)\s*[,; ]\s*(-?\d{1,3}(?:\.\d+)?)\s*$/);
-  if(m) return {list:[{name:'Koordinat', sub:q, lat:+m[1], lon:+m[2]}]};
-  const link = parseMapLink(q);
-  if(link){
-    if(link.short) return {list:[], hint:'Kısa Google linkleri açılamıyor. Apple Haritalar\'da yeri bulup Paylaş › Kopyala ile linki yapıştır ya da Google Haritalar\'da yere basılı tutup koordinatı kopyala.'};
-    if(link.bad) return {list:[], hint:'Bu linkte konum bilgisi bulunamadı.'};
-    return {list:[link]};
+const searchCache=new Map();
+let nextNominatim=0;
+async function geocode(q, submit=false){
+  const pair=pairOf(q);
+  if(pair) return {list:[{name:'Koordinat',sub:q,...pair}]};
+  if(/^[+-]?\d+[.,]\d+\s*[,; ]\s*[+-]?\d+[.,]\d+$/.test(q)) return {list:[],hint:'Koordinat aralıklarını kontrol et.'};
+  const link=parseMapLink(q);
+  if(link?.short && submit && link.url.startsWith('https://')){
+    try{
+      const resp=await fetchT(link.url,4000);
+      const expanded=resp.redirected && parseMapLink(resp.url);
+      if(validPlace(expanded))return {list:[expanded]};
+      if(expanded?.query)return geocode(expanded.query,false);
+    }catch{} // Cross-origin redirects may be unreadable in Safari.
   }
-  const [a, b] = await Promise.allSettled([searchPhoton(q), searchNominatim(q)]);
-  if(a.status === 'rejected' && b.status === 'rejected') return {list:null};
-  const all = [...(a.value || []), ...(b.value || [])];
-  all.forEach(h => h.score = scoreHit(h, q));
-  all.sort((x, y) => y.score - x.score);
-  const out = [];
-  all.forEach(h => {
-    const dup = out.find(o => hav(o, h) < 150 && (fold(o.name) === fold(h.name) || o.kind === h.kind));
-    if(dup){ if(!dup.kind && h.kind) dup.kind = h.kind; if(!dup.sub && h.sub) dup.sub = h.sub; return; }
-    out.push(h);
-  });
-  const toks = fold(q).split(' ').filter(Boolean);
-  const exact = out.some(h => toks.every(t => fold(h.name).includes(t)) || toks.filter(t => fold(h.name).includes(t)).length >= Math.max(1, toks.length - 1) && h.poi);
-  return {list:out.slice(0, 8), hint:exact ? null : 'Aradığın yer bu haritada kayıtlı olmayabilir. Apple Haritalar\'da bulup Paylaş › Kopyala ile linki buraya yapıştırabilirsin. Haritada noktaya dokunarak da hedef seçebilirsin.'};
+  if(link?.short) return {list:[],url:link.url,hint:'Kısa bağlantıyı aç. Açılan haritadan tam adresi veya koordinatları kopyalayıp buraya yapıştır.'};
+  if(link?.bad) return {list:[],hint:'Bağlantıda hedef okunamadı. Yer adını ya da enlem, boylam değerini gir.'};
+  if(link && !link.query) return {list:[link]};
+  q=(link?.query || q).replace(/\bmah\.?\s/gi,'Mahallesi ').replace(/\b(?:cd|cad)\.?\s/gi,'Caddesi ').replace(/\b(?:sk|sok)\.?\s/gi,'Sokak ').trim();
+  const key=fold(q), local=[...store.get('favs',[]),...store.get('recent',[])].filter(h=>validPlace(h)&&fold(h.name).includes(key)).map(h=>({...h,kind:'Kayıtlı'}));
+  if(!key) return {list:[]};
+  const jobs=[searchPhoton(q)];
+  if(submit){
+    if(searchCache.has(key)) jobs.push(Promise.resolve(searchCache.get(key)));
+    else if(Date.now()>=nextNominatim){
+      nextNominatim=Date.now()+1100;
+      jobs.push(searchNominatim(q).then(rows=>{if(searchCache.size>=50) searchCache.delete(searchCache.keys().next().value);searchCache.set(key,rows);return rows;}));
+    }
+  }
+  const replies=await Promise.allSettled(jobs);
+  const all=[...local,...replies.flatMap(r=>r.value || [])].filter(validPlace);
+  if(submit && freshFix(pos) && key.length>=3 && !all.some(h=>fold(h.name).includes(key))){
+    // Nearby named OSM businesses missing from the address indexes.
+    const words=key.split(' ').filter(w=>w.length>=3).slice(0,3);
+    const pattern=words.map(w=>w.replace(/[cgiosu]/g,c=>({c:'[cç]',g:'[gğ]',i:'[iıİI]',o:'[oö]',s:'[sş]',u:'[uü]'})[c])).join('.*');
+    if(pattern && pattern.length<120) try{
+      const center=pos;
+      const query='[out:json][timeout:5];nwr["name"~"'+pattern+'",i](around:20000,'+center.lat.toFixed(2)+','+center.lon.toFixed(2)+');out center 25;';
+      const res=await fetchT(OVERPASS[0]+'?data='+encodeURIComponent(query),5500);
+      if(res.ok)for(const e of (await res.json()).elements||[]){
+        const t=e.tags||{}, h={name:t.name,lat:e.lat??e.center?.lat,lon:e.lon??e.center?.lon,poi:true,
+          kind:PLACE_KIND[t.shop||t.amenity]||'Yer',sub:[t['addr:street'],t['addr:district'],t['addr:city']].filter(Boolean).join(', ')};
+        if(h.name && validPlace(h))all.push(h);
+      }
+    }catch{}
+  }
+  if(!all.length && replies.every(r=>r.status==='rejected')) return {list:null};
+  const tokens=key.split(' ');
+  for(const h of all) h.score=scoreHit(h,q)+tokens.filter(t=>fold(h.sub).includes(t)).length*12+(h.kind==='Kayıtlı'?20:0);
+  all.sort((a,b)=>b.score-a.score);
+  const out=[];
+  for(const h of all) if(!out.some(o=>fold(o.name)===fold(h.name)&&hav(o,h)<40)) out.push(h);
+  return {list:out.slice(0,16),hint:!submit && !local.length ? 'Daha fazla sonuç için Ara’ya bas.' : null};
 }
-async function runSearch(){
-  const q = qEl.value.trim();
-  const seq = ++searchSeq;
-  if(q.length < 3){ $('#results').hidden = true; return; }
-  const r = await geocode(q);
-  if(seq !== searchSeq) return;
-  renderResults(r.list, r.hint);
+async function runSearch(submit=false){
+  const q=qEl.value.trim(), seq=++searchSeq;
+  if(q.length<2 || document.body.dataset.ui!=='idle'){ $('#results').hidden=true; return; }
+  renderResults([], 'Aranıyor…');
+  const r=await geocode(q,submit);
+  if(seq!==searchSeq || q!==qEl.value.trim() || document.body.dataset.ui!=='idle') return;
+  renderResults(r.list,r.hint,$('#results'),null,r.url);
 }
-function renderResults(list, hint, ul = $('#results'), pick){
+function renderResults(list, hint, ul = $('#results'), pick, url){
   ul.innerHTML = '';
   if(hint){ const li = document.createElement('li'); li.className = 'r-hint'; li.textContent = hint; ul.append(li); }
+  if(url && /^https?:\/\//i.test(url)){
+    const a=mk('a','row','Haritada aç ↗'); a.href=url; a.target='_blank'; a.rel='noopener noreferrer';ul.append(a);
+  }
   if(!list || (!list.length && !hint)){
     const li = document.createElement('li'); li.className = 'r-empty';
     li.textContent = list ? 'Sonuç bulunamadı. Mahalle veya ilçe ekleyerek dene.' : 'Arama yapılamadı. İnternet bağlantını kontrol et.';
@@ -966,6 +1038,7 @@ function makeChip(label, iconSvg, cls, onTap, onLong){
 function renderChips(){
   const favs = store.get('favs', []), rec = store.get('recent', []);
   const box = $('#chips'); box.innerHTML = '';
+  box.append(makeChip('Motor noktaları',ICON.pin,'',openMotoPlaces,null));
   favs.forEach((f, i) => box.append(makeChip(f.name, ICON.star, 'fav', () => chooseDestination(f), () => {
     if(confirm(`"${f.name}" kayıtlı yerlerden silinsin mi?`)){ favs.splice(i, 1); store.set('favs', favs); renderChips(); }
   })));
@@ -1006,7 +1079,7 @@ async function fetchRoutes(from, pts, alternates = 0){
   const primary = walk ? 'pedestrian' : vclass() === 'L1' ? 'motor_scooter' : 'motorcycle';
   try{ return await valhallaRoutes(from, pts, primary, alternates); }
   catch(e1){
-    if(walk || vclass() === 'L1' || settings.avoidTolls || settings.avoidHighways || settings.routeStyle === 'curvy') throw e1;
+    if(walk || vclass() === 'L1' || !settings.allowCarFallback || settings.avoidTolls || settings.avoidHighways || settings.routeStyle === 'curvy') throw e1;
     console.warn('valhalla ' + primary, e1);
     try{ return (await valhallaRoutes(from, pts, 'auto', alternates)).map(r => ({...r, fallback:true})); }
     catch(e2){ console.warn('valhalla auto', e2); return (await osrmRoutes(from, pts, alternates)).map(r => ({...r, fallback:true})); }
@@ -1131,16 +1204,53 @@ function pointAt(R, d){
 
 /* ================= tolls (motorcycle, class 6) ================= */
 // Source: KGM 2026 tariff tables (1 July 2026 for bridges and BOT motorways; KGM-run motorways keep the 1 Jan 2026 tariff).
-const TOLL_TARIFF = 'Temmuz 2026';
+
 const FACILITIES = [
-  {id:'b15', name:'15 Temmuz Şehitler Köprüsü', re:/15 Temmuz|Boğaziçi Köprüsü/i, fee:25, eastOnly:true, approx:[29.0347, 41.0453], box:[41.035,29.015,41.055,29.050]},
-  {id:'fsm', name:'Fatih Sultan Mehmet Köprüsü', re:/Fatih Sultan Mehmet/i, fee:25, eastOnly:true, approx:[29.0614, 41.0911], box:[41.080,29.045,41.100,29.080]},
+  {id:'b15', name:'15 Temmuz Şehitler Köprüsü', re:/15 Temmuz|Boğaziçi Köprüsü/i, fee:25, approx:[29.0347, 41.0453], box:[41.035,29.015,41.055,29.050]},
+  {id:'fsm', name:'Fatih Sultan Mehmet Köprüsü', re:/Fatih Sultan Mehmet/i, fee:25, approx:[29.0614, 41.0911], box:[41.080,29.045,41.100,29.080]},
   {id:'yss', name:'Yavuz Sultan Selim Köprüsü', re:/Yavuz Sultan Selim/i, fee:75, approx:[29.1117, 41.2019], box:[41.190,29.090,41.215,29.135]},
   {id:'ogz', name:'Osmangazi Köprüsü', re:/Osmangazi/i, fee:800, approx:[29.5157, 40.7552], box:[40.725,29.490,40.785,29.545]},
   {id:'c15', name:'1915 Çanakkale Köprüsü', re:/1915|Çanakkale Köprüsü/i, fee:295, approx:[26.6328, 40.3383], box:[40.300,26.580,40.380,26.700]},
   {id:'avr', name:'Avrasya Tüneli', re:/Avrasya/i, fee:257.40, night:128.70, approx:[28.9950, 41.0000], box:[40.975,28.940,41.015,29.060]}
 ];
-const feeOf = F => { const v = settings.fees && settings.fees[F.id]; return typeof v === 'number' && v >= 0 ? v : F.fee; };
+const tariffURL='https://raw.githubusercontent.com/Lurtzz34/motonav/moto-tarifeler/moto-tarife.json';
+const validAmount=n=>Number.isFinite(n) && n>0 && n<100000;
+function validTariff(t){
+  return t?.vehicleClass===6 && /^\d{4}-\d{2}-\d{2}$/.test(t.date) &&
+    Number.isFinite(Date.parse(t.date)) && t.date>= '2026-12-23' && Date.parse(t.date)<=Date.now()+10800000 &&
+    ['b15','fsm','ogz','c15','yss','avr','avrNight'].every(k=>validAmount(t.fees?.[k])) &&
+    t.fees.avrNight<=t.fees.avr && Array.isArray(t.estimated) &&
+    Object.entries(t.roads||{}).every(([k,v])=>Object.hasOwn(NETWORKS,k) && validAmount(v?.rate) &&
+      (v.max==null||validAmount(v.max)) && (v.min==null||validAmount(v.min)));
+}
+let tariff=null, tariffBusy=false, tariffAttempt=0;
+function tariffStatus(){
+  const date=tariff?.date || '2026-12-23';
+  return '6. sınıf · Tarife dosyası '+date.split('-').reverse().join('.')+
+    (Date.now()-Date.parse(date)>31*86400000?' · Güncelliğini kontrol et':'')+
+    (Object.keys(settings.fees||{}).length?' · Elle girilen ücretler öncelikli':'');
+}
+function recalcCosts(){
+  if(!route || !dest || dest.walk || (!navigating && $('#p-go').disabled)) return;
+  routes.forEach(r=>r.tolls=estimateTolls(r));
+  if(!navigating){renderTollRow();renderBikeSummary();renderAlternatives();}
+  if(!$('#sheet2').hidden && $('#s-title').textContent==='Geçiş ücretleri') showTollSheet(route);
+}
+async function refreshTariff(force=false){
+  if(tariffBusy || (!force && Date.now()-tariffAttempt<3600000)) return;
+  tariffBusy=true; tariffAttempt=Date.now();
+  try{
+    const res=await fetchT(tariffURL+'?h='+Math.floor(Date.now()/3600000),8000);
+    if(!res.ok) throw Error();
+    const t=await res.json();
+    if(!validTariff(t) || (tariff && t.date<tariff.date)) throw Error();
+    tariff=t; store.set('motoTariff',t); recalcCosts();
+    if(force){if($('#s-title').textContent==='Ayarlar') openSettings();toast('Tarife dosyası alındı · '+t.date);}
+  }catch{tariffAttempt=Date.now()-3300000;if(force)toast('Tarife alınamadı. Kayıtlı tutarlar kullanılıyor.');}
+  finally{tariffBusy=false;}
+}
+const baseFee=F=>tariff?.fees[F.id]??F.fee;
+const feeOf=F=>{const n=settings.fees?.[F.id];return Number.isFinite(n)&&n>=0?n:baseFee(F);};
 // A line laid on the water at each bridge (İzmit Bay, Dardanelles). A route that crosses it by land is on the bridge.
 // Works from the route shape alone, so it does not depend on how the bridge is tagged in the map data.
 const WATER_LINES = {
@@ -1189,7 +1299,7 @@ function bosphorusCrossings(R){
     }
   }
   const res = [];
-  raw.forEach(x => { const p = res[res.length-1]; if(p && x.along - p.along < 3000 && p.east !== x.east){ res.pop(); return; } res.push(x); });
+  raw.forEach(x => { const p = res[res.length-1]; if(p && x.along-p.along<80 && bosId(p.lat)===bosId(x.lat)) return; res.push(x); });
   return res;
 }
 // TL per km for class 6, capped at the full-length fare. Distance-based, so the result is an estimate.
@@ -1268,15 +1378,23 @@ function matchFacility(R, F, crossings){
 function estimateTolls(R){
   const items = [], spans = [], crossings = bosphorusCrossings(R);
   FACILITIES.forEach(F => {
-    const m = matchFacility(R, F, crossings); if(!m) return;
-    spans.push(m);
-    let fee = feeOf(F), note = '';
-    if(F.eastOnly && !m.east){ fee = 0; note = 'Asya → Avrupa yönü ücretsiz'; }
-    if(F.night){
-      const t = new Date(Date.now() + R.time * (m.from / Math.max(1, R.total)) * 1000);
-      if(t.getHours() < 5){ fee = Math.round(feeOf(F) * F.night / F.fee * 100)/100; note = 'Gece tarifesi (00:00–04:59)'; }
+    const passages=crossings.filter(x=>bosId(x.lat)===F.id).map(x=>({from:Math.max(0,x.along-300),to:Math.min(R.total,x.along+300)}));
+    if(!passages.length){const match=matchFacility(R,F,crossings);if(match)passages.push(match);}
+    for(const m of passages){
+      spans.push(m);
+      let fee=feeOf(F), note='';
+      const manual=Number.isFinite(settings.fees?.[F.id]);
+      if(F.night){
+        const at=Date.now()+R.time*Math.max(0,m.from-(R===route && navigating ? navState?.along||0 : 0))/Math.max(1,R.total)*1000;
+        if(new Date(at+10800000).getUTCHours()<5){
+          fee=manual?Math.round(fee*50)/100:tariff?.fees.avrNight??F.night;
+          note='Gece · Türkiye saati 00.00–04.59';
+        }else note='Gündüz';
+      }
+      const estimate=!manual && (tariff?.estimated||['ogz','yss']).includes(F.id);
+      note=[note,manual?'Elle girildi':estimate?'Teyit bekleyen tutar':''].filter(Boolean).join(' · ');
+      items.push({kind:'fac',name:F.name,fee,note,estimate,from:m.from,to:m.to});
     }
-    items.push({kind:'fac', name:F.name, fee, note, from:m.from, to:m.to});
   });
   // motorway kilometres per network, excluding bridge/tunnel stretches
   const nets = {};
@@ -1288,7 +1406,7 @@ function estimateTolls(R){
     nets[key] = (nets[key] || 0) + len;
   });
   Object.entries(nets).forEach(([key, m]) => {
-    const N = NETWORKS[key], km = m/1000;
+    const N = {...NETWORKS[key],...tariff?.roads?.[key]}, km = m/1000;
     if(!N.rate || km < 0.5) return;
     let fee = Math.max(N.min || 0, km * N.rate);
     if(N.max) fee = Math.min(fee, N.max);
@@ -1317,10 +1435,10 @@ function renderTollRow(){
   if(!route || !route.tolls){ el.hidden = true; return; }
   const T = route.tolls; el.hidden = false; el.innerHTML = '';
   const sw = mk('i', 'toll-sw');
-  if(!T.items.length && T.tollKm < 0.5){ el.classList.add('free'); el.append(sw, mk('span', null, 'Ücretli yol yok')); el.onclick = null; return; }
+  if(!T.items.length && T.tollKm < 0.5){ el.classList.add('free'); el.append(sw, mk('span', null, 'Ücretli geçiş tespit edilmedi')); el.onclick = null; return; }
   el.classList.remove('free');
-  const t = mk('span', null, 'Ücretli yol' + (T.tollKm >= 0.5 ? ' · ' + fmtDist(T.tollKm*1000) : ''));
-  el.append(sw, t, mk('b', null, (T.estimate ? '≈ ' : '') + fmtTL(T.total)), mk('em', null, 'Ayrıntı ›'));
+  const t = mk('span', null, 'Motor · 6. sınıf' + (T.tollKm >= 0.5 ? ' · ' + fmtDist(T.tollKm*1000) : ''));
+  el.append(sw, t, mk('b', null, T.items.length ? (T.estimate ? '≈ ' : '') + fmtTL(T.total) : 'Belirsiz'), mk('em', null, 'Ayrıntı ›'));
   el.onclick = () => showTollSheet(route);
 }
 function showTollSheet(R){
@@ -1333,9 +1451,12 @@ function showTollSheet(R){
     row.append(m, mk('b', 'fee', (it.estimate ? '≈ ' : '') + fmtTL(it.fee))); b.append(row);
   });
   if(!T.items.length) b.append(mk('p', 's-msg', 'Bu rotada ücretli kesim var ama motosiklet ücreti hesaplanamadı.'));
-  const tot = mk('div', 'row total'); tot.append(mk('div', 'r-main r-t', 'Toplam'), mk('b', 'fee', (T.estimate ? '≈ ' : '') + fmtTL(T.total)));
+  const tot = mk('div', 'row total'); tot.append(mk('div', 'r-main r-t', 'Toplam'), mk('b', 'fee', T.items.length ? (T.estimate ? '≈ ' : '') + fmtTL(T.total) : 'Belirsiz'));
   b.append(tot);
-  b.append(mk('p', 's-msg', `${TOLL_TARIFF} tarifesi (KGM); Osmangazi gişede görülen güncel tutarla. Köprü ve tünel ücretleri sabittir, Ayarlar › Geçiş ücretleri'nden değiştirebilirsin. Otoyollarda ücret giriş ve çıkış gişesine göre değiştiği için kilometre üzerinden tahmin edilir. Geçişler HGS ile yapılır. 15 Temmuz ve FSM köprüleri yalnızca Avrupa → Asya yönünde ücretlidir; Avrasya Tüneli gece 00:00–04:59 arası yarı fiyattır.`));
+  b.append(mk('p','s-msg',tariffStatus()+'. FSM ve 15 Temmuz iki yönlü ücretlidir. Otoyol tutarları kilometre üzerinden tahmin edilir. Gişe ve güzergâha göre değişebilir.'));
+  for(const [name,url] of [['KGM tarifeleri','https://www.kgm.gov.tr/Sayfalar/KGM/SiteTr/Otoyollar/UcretlerYeni.aspx'],['Avrasya Tüneli','https://www.avrasyatuneli.com/']]){
+    const a=mk('a','row',name+' ↗');a.target='_blank';a.rel='noopener noreferrer';a.href=url;b.append(a);
+  }
 }
 
 /* ================= preview ================= */
@@ -1346,6 +1467,8 @@ function setUI(s){
 }
 const mk = (tag, cls, text) => { const e = document.createElement(tag); if(cls) e.className = cls; if(text != null) e.textContent = text; return e; };
 async function chooseDestination(d, opts = {}){
+  searchSeq++; doSearch.cancel(); $('#results').hidden=true;
+  if(!validPlace(d)){toast('Konum geçersiz. Adresi yeniden ara.');return;}
   $('#p-retry').hidden = true;
   dest = d; stops = (opts.stops || []).slice(); routes = []; selRoute = 0; route = null;
   via = opts.via || []; gpxShown = opts.gpx || null;
@@ -1356,14 +1479,18 @@ async function chooseDestination(d, opts = {}){
   if(destMarker) destMarker.remove();
   destMarker = new maplibregl.Marker({color:'#e5484d'}).setLngLat([d.lon, d.lat]).addTo(map);
   if(!via.length && !opts.resume && !d.walk) pushRecent(d);
-  setSum('Konum bekleniyor…', true);
+  map.easeTo({center:[d.lon,d.lat],zoom:15,bearing:0,pitch:0,padding:{top:0,bottom:Math.min(innerHeight*0.55,$('#preview').getBoundingClientRect().height),left:0,right:0},duration:450});
+  setSum('Hedef haritada · Başlangıç konumu bekleniyor…', true);
+  $('#p-alts').hidden=true; $('#p-cams').hidden=true;
+  const initial=++routeReq;
   const from = await waitPos();
-  if(dest !== d) return;
+  if(dest !== d || initial!==routeReq) return;
   if(!from){ setSum('Konumun bulunamadı. Konum iznini kontrol et ve tekrar dene.', true); $('#p-retry').hidden = false; return; }
   computePreview();
 }
-function setSum(text, msg){ const s = $('#p-sum'); s.classList.toggle('msg', !!msg); s.textContent = text; if(msg) $('#p-toll').hidden = true; }
+function setSum(text, msg){ const s = $('#p-sum'); s.classList.toggle('msg', !!msg); s.textContent = text; if(msg){ $('#p-toll').hidden=true; $('#p-bike').hidden=true; } }
 async function computePreview(){
+  if(!dest || navigating) return;
   const d = dest, seq = ++routeReq;
   $('#p-retry').hidden = true;
   setSum('Rota hesaplanıyor…', true);
@@ -1393,25 +1520,37 @@ async function computePreview(){
 }
 $('#p-retry').onclick = () => { if(dest && !navigating) computePreview(); };
 function selectRoute(i){
-  if(!routes[i]) return;
+  if(!routes[i] || navigating) return;
   selRoute = i; route = routes[i]; drawRoute();
   const s = $('#p-sum'); s.classList.remove('msg'); s.innerHTML = '';
   s.append(mk('span', null, fmtDist(route.total)), mk('span', null, fmtTime(route.time)),
     mk('small', null, 'Varış ' + clock(new Date(Date.now() + route.time*1000))));
   if(route.fallback) s.append(mk('small', 'route-note', 'Yedek araç rotası · motosiklet kısıtlarını kontrol et'));
+  renderAlternatives();renderTollRow();renderBikeSummary();
+  if(!dest || !dest.walk) loadCameras(route); else { cams = []; refreshCamMarkers(); renderCamInfo(); }
+}
+function renderAlternatives(){
   const box = $('#p-alts'); box.innerHTML = '';
   if(routes.length > 1){
     routes.forEach((r, k) => {
       const b = mk('button', 'alt'); b.setAttribute('aria-pressed', k === selRoute);
-      const fee = r.tolls ? (r.tolls.total > 0 ? ' · ≈ ' + fmtTL(r.tolls.total) : ' · ücretsiz') : '';
+      const fee = r.tolls ? (r.tolls.total > 0 ? ' · ≈ ' + fmtTL(r.tolls.total) : ' · ücret tespit edilmedi') : '';
       b.append(mk('b', null, fmtTime(r.time)), mk('span', null, fmtDist(r.total) + fee));
       b.onclick = () => selectRoute(k);
       box.append(b);
     });
   }
   box.hidden = routes.length < 2;
-  renderTollRow();
-  if(!dest || !dest.walk) loadCameras(route); else { cams = []; refreshCamMarkers(); renderCamInfo(); }
+
+}
+function renderBikeSummary(){
+  const el=$('#p-bike');el.hidden=!route || !!dest?.walk;
+  if(el.hidden) return;
+  const F=fuelCfg(), km=route.total/1000, liters=km*(realConsumption(F)||F.cons)/100, info=fuelInfo();
+  const low=info && km+F.reserveKm>info.range;
+  el.classList.toggle('low',!!low);
+  const cost=F.price ? ' · Yakıt ≈ '+fmtTL(liters*F.price) : '';
+  el.textContent=(vclass()==='L1'?'Motorlu bisiklet':'Motosiklet')+' · ≈ '+fmtNum(liters)+' L'+cost+(low?' · Yakıt molası planla':'');
 }
 function fitRoute(){
   if(!route) return;
@@ -1457,20 +1596,47 @@ function clearTrip(){
 
 /* ================= list sheet ================= */
 function openSheet(eyebrow, title){
+  fuelSeq++; searchSeq++; doSearch.cancel();
   $('#s-eyebrow').textContent = eyebrow; $('#s-title').textContent = title;
   $('#s-body').innerHTML = ''; $('#s-body').scrollTop = 0; $('#sheet2').hidden = false;
   $('#results').hidden = true; qEl.blur();
 }
-function closeSheet(){ $('#sheet2').hidden = true; clearTrack(); }
+function closeSheet(){ fuelSeq++; $('#sheet2').hidden = true; clearTrack(); }
 function sMsg(t){ const b = $('#s-body'); b.innerHTML = ''; b.append(mk('p', 's-msg', t)); }
 $('#s-close').onclick = closeSheet;
 
 /* ================= fuel stations ================= */
+function openMotoPlaces(){
+  openSheet('Motosiklet','Yakındaki motor noktaları');
+  const b=$('#s-body');
+  for(const [name,tag] of [['Motosiklet parkı','["amenity"="motorcycle_parking"]'],['Motosiklet servisi','["shop"="motorcycle_repair"]'],['Motor mağazası','["shop"="motorcycle"]'],['Lastikçi','["shop"="tyres"]'],['Dinlenme alanı','["highway"~"^(rest_area|services)$"]']]){
+    const btn=mk('button','row',name);b.append(btn);
+    btn.onclick=async()=>{
+      openSheet('Motosiklet',name);
+      const id=fuelSeq; sMsg('Yakınında aranıyor…');
+      const p=await waitPos();
+      if(id!==fuelSeq)return;
+      if(!p){sMsg('Konum alınamadı. Konum iznini kontrol et.');return;}
+      try{
+        const j=await overpass('[out:json][timeout:15];nwr'+tag+'(around:15000,'+p.lat+','+p.lon+');out center 80;',16000);
+        if(id!==fuelSeq)return;
+        const places=(j.elements||[]).map(e=>({lat:e.lat??e.center?.lat,lon:e.lon??e.center?.lon,name:e.tags?.name||name})).filter(validPlace).sort((a,b)=>hav(p,a)-hav(p,b));
+        if(!places.length){sMsg('15 km içinde kayıtlı nokta bulunamadı.');return;}
+        b.innerHTML='';
+        for(const h of places.slice(0,20)){
+          const row=mk('button','row'), main=mk('div','r-main');
+          main.append(mk('div','r-t',h.name),mk('div','r-s',fmtDist(hav(p,h))+' · kuş uçuşu'));
+          row.append(main,mk('span','act',dest?'Durak ekle':'Git'));row.onclick=()=>dest?addStop(h):chooseDestination(h);b.append(row);
+        }
+      }catch{if(id===fuelSeq)sMsg('Noktalar alınamadı. İnternet bağlantını kontrol et.');}
+    };
+  }
+}
 let fuelSeq = 0;
 $('#btn-fuel').onclick = openFuel;
 async function openFuel(){
-  const seq = ++fuelSeq;
   openSheet('Akaryakıt', navigating ? 'Rota üzerindeki benzinlikler' : 'Yakındaki benzinlikler');
+  const seq = fuelSeq;
   sMsg('Aranıyor…');
   const p = await waitPos();
   if(seq !== fuelSeq) return;
@@ -1499,7 +1665,7 @@ function renderFuel(list){
   const head = mk('button', 'row fuel-head'), hm = mk('div', 'r-main');
   hm.append(mk('div', 'r-t', fi ? `Menzil ${Math.round(fi.range)} km · depo %${Math.round(fi.pct*100)}` : 'Depo bilgisi yok'), mk('div', 'r-s', 'Yakıt aldım / depo ayarları ›'));
   head.append(hm); head.onclick = openFuelStatus; b.append(head);
-  if(!list.length){ sMsg('Yakında benzinlik bulunamadı.'); return; }
+  if(!list.length){ b.append(mk('p','s-msg','Yakında benzinlik bulunamadı.')); return; }
   const ui = document.body.dataset.ui;
   list.forEach(s => {
     const row = mk('div', 'row'), m = mk('div', 'r-main');
@@ -1965,16 +2131,19 @@ function openSettings(){
   settingChoice(b, 'Sürüş görünümü', null, [['follow3d', '3B'], ['top', 'Üstten'], ['north', 'Kuzey yukarı']],
     () => settings.view, v => { settings.view = v; renderViewBtn(); });
   b.append(mk('div', 'eyebrow set-h', 'Rota'));
+  settingChoice(b,'Motosiklet rotası bulunamazsa','Araç rotası motosiklet kısıtlarını dikkate almayabilir.',[['off','Yalnız motor'],['on','Araç yedeği']],()=>settings.allowCarFallback?'on':'off',v=>{settings.allowCarFallback=v==='on';});
   settingChoice(b, 'Varsayılan rota', 'Trafik hesaba katılmaz; motor sıkışıklıkta ilerleyebildiği için rota sıkışıklık yüzünden ara sokaklara kaçmaz',
     [['main', 'Ana yollar'], ['side', 'Ara sokaklar'], ['curvy', 'Virajlı']], () => settings.routeStyle, v => { settings.routeStyle = v; syncToggles(); });
   b.append(mk('div', 'eyebrow set-h', 'Geçiş ücretleri (motosiklet)'));
   const fees = mk('div', 'set-group');
+  const update=mk('button','secondary','Tarifeyi yenile');update.onclick=()=>refreshTariff(true);
+  fees.append(mk('div','r-s',tariffStatus()),update);
   fees.append(mk('div', 'r-s', 'Gişede farklı bir ücret görürsen buradan düzelt; rota hesapları bu tutarları kullanır.'));
   FACILITIES.forEach(F => {
     const cur = feeOf(F);
-    fees.append(numberField(F.name + (F.eastOnly ? ' (Avrupa → Asya)' : F.night ? ' (gündüz)' : ''), cur, '0.01', '₺', v => {
+    fees.append(numberField(F.name + (F.night ? ' (gündüz)' : ''), cur, '0.01', '₺', v => {
       settings.fees = settings.fees || {};
-      if(Math.abs(v - F.fee) < 0.005) delete settings.fees[F.id]; else settings.fees[F.id] = v;
+      if(Math.abs(v - baseFee(F)) < 0.005) delete settings.fees[F.id]; else settings.fees[F.id] = v;
       saveSettings();
     }).wrap);
   });
@@ -2319,22 +2488,25 @@ function openStopSearch(){
   const b = $('#s-body');
   const bar = mk('div', 'searchbar sheet-search');
   const inp = document.createElement('input'); inp.type = 'search'; inp.placeholder = 'Durak ara (yer, adres, link)'; inp.autocomplete = 'off'; inp.id = 'stop-q';
-  bar.append(inp); b.append(bar);
+  const submitBtn=mk('button','iconbtn','Ara');submitBtn.onclick=()=>{clearTimeout(timer);run(true);};
+  bar.append(inp,submitBtn); b.append(bar);
   const ul = mk('ul', 'stop-results');
   const quick = mk('div', 'chips-inline');
   const pick = d => addStop(d);
+  const moto=mk('button','chip','Motor noktaları');moto.onclick=openMotoPlaces;quick.append(moto);
   const fuel = mk('button', 'chip fav'); fuel.append(mk('span', null, 'Benzinlik')); fuel.onclick = openFuel; quick.append(fuel);
   store.get('favs', []).forEach(f => { const c = mk('button', 'chip'); c.innerHTML = ICON.star; c.append(mk('span', null, f.name)); c.onclick = () => pick(f); quick.append(c); });
   const p = store.get('park', null); if(p){ const c = mk('button', 'chip'); c.append(mk('span', null, 'P · Park yeri')); c.onclick = () => pick({name:'Park yeri', lat:p.lat, lon:p.lon}); quick.append(c); }
   b.append(quick, ul);
-  const run = debounce(async () => {
+  let timer; const run = async (submit=false) => {
     const q = inp.value.trim(), seq = ++stopSearchSeq;
-    if(q.length < 3){ ul.innerHTML = ''; return; }
-    const r = await geocode(q);
-    if(seq !== stopSearchSeq) return;
-    renderResults(r.list, r.hint, ul, pick);
-  }, 380);
-  inp.addEventListener('input', run);
+    if(q.length < 2){ ul.innerHTML = ''; return; }
+    const r = await geocode(q,submit);
+    if(seq !== stopSearchSeq || inp.value.trim()!==q || !inp.isConnected) return;
+    renderResults(r.list, r.hint, ul, pick,r.url);
+  };
+  inp.addEventListener('input',()=>{clearTimeout(timer);stopSearchSeq++;timer=setTimeout(()=>run(),450);});
+  inp.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();clearTimeout(timer);run(true);}});
   setTimeout(() => inp.focus(), 50);
 }
 function addStop(d){
@@ -2346,7 +2518,8 @@ function addStop(d){
     const idx = stops.findIndex(s => route && projectOnRoute(route, s, 0).along > (pr ? pr.along : 0));
     if(idx < 0) stops.push(st); else stops.splice(idx, 0, st);
     renderStops();
-    if(pos) reroute(pos, 'Durak eklendi. Rota yeniden hesaplanıyor');
+    saveActiveNav(); navState.retryRequired=true; navState.lastReroute=0;
+    if(freshFix(pos) && accurateFix(pos)) reroute(pos, 'Durak eklendi. Rota yeniden hesaplanıyor');
   } else if(dest){
     stops.push(st); renderStops(); computePreview();
   }
@@ -2359,7 +2532,7 @@ async function shareOrDownload(file){
   const a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = file.name;
   document.body.append(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 3000);
 }
-const BACKUP_SKIP = ['facGeom', 'hintShown', 'maintToast', 'recLive'];
+const BACKUP_SKIP = ['motoTariff','facGeom', 'hintShown', 'maintToast', 'recLive'];
 function backupData(){
   const data = {};
   try{
@@ -2474,7 +2647,7 @@ function resetNavDisplay(){
   const el=$('#nav-progress'); el.setAttribute('aria-valuenow','0'); el.firstElementChild.style.width='0%';
 }
 async function startNav(demo){
-  if(!route || !dest || navigating || arrived) return;
+  if(!route || !dest || navigating || arrived || $('#p-go').disabled) return;
   const target=dest, planned=route;
   unlockSpeech(); enableCompass();
   if(!demo && (!freshFix(pos) || !accurateFix(pos,60))){
@@ -2493,7 +2666,7 @@ async function startNav(demo){
   lockScreen(); saveActiveNav();
   $('#btn-overview').classList.remove('on');
   const first = route.mans[0], active = navState;
-  setTimeout(() => { if(navigating && navState===active && !active.say) speak((dest.walk ? 'Yürüyüş başladı. ' : 'Sürüş başladı. ') + (first ? first.pre : '')); }, 150);
+  setTimeout(() => { if(navigating && navState===active && active.onRoute && !active.ann[active.next]?.near && !active.ann[active.next]?.far) speak((dest.walk ? 'Yürüyüş başladı. ' : 'Sürüş başladı. ') + (first ? first.pre : '')); }, 150);
   if(demo) startDemo();
   else if(pos){ updateNav(pos); camera(pos); }
 }
@@ -2763,6 +2936,12 @@ if('serviceWorker' in navigator && location.protocol === 'https:'){
 }
 
 /* ================= boot ================= */
+const storedTariff=store.get('motoTariff',null);
+if(validTariff(storedTariff))tariff=storedTariff;
+refreshTariff();
+setInterval(()=>{if(!document.hidden){refreshTariff();recalcCosts();}},60000);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden){refreshTariff();recalcCosts();}});
+window.addEventListener('online',()=>refreshTariff());
 syncToggles(); renderChips(); startGPS(); enableCompass();
 document.querySelector('#cam-alert .cam-ico').innerHTML = ICON.cam;
 renderPark(); tripStats(); repairRides(); recoverRide(); maintReminder();
@@ -2772,7 +2951,7 @@ if(!window.matchMedia('(display-mode: standalone)').matches && /iPhone|iPad/.tes
   store.set('hintShown', true);
   setTimeout(() => toast('Uygulama gibi kullanmak için: Paylaş › Ana Ekrana Ekle', 7000), 1500);
 }
-const WHATS_NEW = 'GPS hız/istatistik onarımı, eski ve yedekten gelen hatalı hızları temizleme, güvenilir rota takibi ve varış, rota tekrar deneme, demo izolasyonu ve daha okunaklı sürüş ekranı.';
+const WHATS_NEW = 'Adres ve konum bağlantıları, motor parkı ve servis araması, yakıt ve menzil tahmini, iki yönlü köprü ücretleri ve otomatik tarife kontrolü. GPS ve sürüş istatistikleri düzeltildi.';
 const seenVersion = store.get('seenVersion', null);
 if(seenVersion && seenVersion !== VERSION) setTimeout(() => toast('MotoNav ' + VERSION + ' — ' + WHATS_NEW, 9000), 1200);
 store.set('seenVersion', VERSION);

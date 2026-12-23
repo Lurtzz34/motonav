@@ -123,3 +123,36 @@ test('demo preserves real GPS and active navigation data, never calls ride save'
   assert.equal(run('lastFix.lon'),1);
   assert.equal(db.get('activeNav').existing,true);
 });
+
+const search = vm.createContext({URL,Date,console,store:ctx.store,pos:null,settings:{},route:null,navigating:false});
+const evaluate=code=>vm.runInContext(code,search);
+evaluate([part('const D2R','function decodePolyline'),part('const TR_FOLD','async function searchPhoton'),part('const validPlace','async function runSearch'),part('const FACILITIES','const fmtTL =')].join('\n'));
+test('Google pin and destination outrank viewport or origin',()=>{
+  assert.equal(evaluate("parseMapLink('https://www.google.com/maps/place/Test/@40,29,15z/data=!3d41.2!4d30.1').lat"),41.2);
+  assert.equal(evaluate("parseMapLink('https://maps.google.com/maps/dir/1,2/3,4/@5,6,7z').lon"),4);
+  assert.equal(evaluate("parseMapLink('https://maps.app.goo.gl/abc').short"),true);
+});
+test('Apple, OSM, Yandex, geo and Turkish decimal input',()=>{
+  for(const u of ['https://maps.apple.com/?ll=41.2%2C29.3&q=Test','https://www.openstreetmap.org/#map=17/41.2/29.3','https://yandex.com.tr/maps/?ll=29.3%2C41.2','geo:41.2,29.3']){
+    search.sample=u;assert.equal(evaluate('parseMapLink(sample).lon'),29.3);
+  }
+  assert.equal(evaluate("pairOf('41,2; 29,3').lon"),29.3);
+  assert.equal(evaluate("pairOf('91,222')"),null);
+});
+test('nearby businesses of same kind survive deduplication, local favorites survive outages',async()=>{
+  db.set('favs',[{name:'Şişli Motor',lat:41,lon:29}]);
+  evaluate("searchPhoton=async()=>[{name:'Motor A',kind:'Servis',lat:41,lon:29},{name:'Motor B',kind:'Servis',lat:41,lon:29.0001}]");
+  assert.equal((await evaluate("geocode('motor')")).list.length,3);
+  evaluate("searchPhoton=async()=>{throw Error()}");
+  assert.equal((await evaluate("geocode('sisli')")).list[0].name,'Şişli Motor');
+});
+test('motorcycle bridge charge works both ways and roundtrip, manual fee wins',()=>{
+  evaluate("facGeom=null;function testBridge(coords){return estimateTolls({coords,cum:coords.map((_,i)=>i*5000),mans:[],tollSegs:[],total:(coords.length-1)*5000,time:400})}");
+  assert.equal(evaluate("testBridge([[29.05,41.045],[29.01,41.045]]).total"),25);
+  assert.equal(evaluate("testBridge([[29.01,41.045],[29.05,41.045],[29.01,41.045]]).total"),50);
+  assert.equal(evaluate("settings.fees={b15:40};testBridge([[29.01,41.045],[29.05,41.045]]).total"),40);
+});
+test('reject incomplete or non-motorcycle tariff files',()=>{
+  assert.equal(evaluate("validTariff({vehicleClass:1,date:'2026-12-23'})"),false);
+  assert.equal(evaluate("validTariff({vehicleClass:6,date:'2026-12-23',fees:{b15:10}})"),false);
+});
