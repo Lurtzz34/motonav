@@ -123,6 +123,9 @@ body[data-ui="idle"] #top + #fabs{}
 #m-next-text{font-weight:600;font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
 #offroute{display:none;margin-top:6px;background:var(--danger);color:#fff;font-weight:700;padding:8px 14px;border-radius:12px;width:max-content}
 #offroute.show{display:block}
+#gps-weak{margin-top:6px;background:var(--card);color:#ffcf66;font-weight:700;font-size:14px;padding:6px 12px;border-radius:10px;width:max-content}
+.mcard{cursor:pointer}
+.mcard:active{transform:scale(.99)}
 #cam-alert{margin-top:6px;display:flex;align-items:center;gap:8px;background:var(--amber);color:var(--amber-ink);font-weight:700;padding:8px 14px;border-radius:12px;width:max-content;max-width:100%}
 #cam-alert .cam-ico{width:22px;height:22px;flex:none}
 #limit{position:fixed;left:var(--gl);bottom:calc(var(--sb) + 96px);z-index:5;width:68px;height:68px;border-radius:50%;background:#fff;border:7px solid #d42020;display:grid;place-items:center;box-shadow:var(--shadow)}
@@ -276,6 +279,7 @@ input{-webkit-user-select:text;user-select:text}
   <button id="btn-fuel" class="fab" aria-label="Yakındaki benzinlikler"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linejoin="round" stroke-linecap="round"><path d="M4 21V5a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v16M3 21h12M6.5 8h5"/><path d="M14 10h2a2 2 0 0 1 2 2v4a1.5 1.5 0 0 0 3 0V8l-3-3"/></svg></button>
   <button id="btn-park" class="fab only-idle" aria-label="Park yerini kaydet"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="3.5" width="17" height="17" rx="4"/><path d="M9.5 17V7h3.5a3 3 0 0 1 0 6H9.5"/></svg></button>
   <button id="btn-menu" class="fab only-idle" aria-label="Menü"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
+  <button id="btn-overview" class="fab only-nav" aria-label="Tüm rotayı gör"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/><path d="M8 15c2-5 6-1 8-6"/></svg></button>
   <button id="btn-addstop" class="fab only-nav" aria-label="Ara durak ekle"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21s-6-6.2-6-11a6 6 0 0 1 12 0c0 1-.3 2.1-.8 3.2"/><circle cx="12" cy="10" r="2.2"/><path d="M18 15v6M15 18h6"/></svg></button>
   <button id="btn-view" class="fab only-nav" aria-label="Görünüm"></button>
   <button id="btn-center" class="fab" aria-label="Konumuma ortala"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg></button>
@@ -314,6 +318,7 @@ input{-webkit-user-select:text;user-select:text}
   <div id="m-next" class="mnext" hidden><span class="lbl">Sonra</span><div id="m-next-icon" class="micon sm"><span class="ico"></span><b class="badge"></b></div><span id="m-next-text"></span></div>
   <div id="offroute">Rota yeniden hesaplanıyor…</div>
   <div id="cam-alert" hidden><span class="cam-ico"></span><span id="cam-text"></span></div>
+  <div id="gps-weak" hidden></div>
 </section>
 
 <div id="demo-tag" class="only-nav" hidden>DEMO SÜRÜŞ</div>
@@ -341,7 +346,7 @@ input{-webkit-user-select:text;user-select:text}
 
 <script>
 'use strict';
-const VERSION = '1.7.0';
+const VERSION = '1.8.0';
 
 /* ================= helpers ================= */
 const $ = s => document.querySelector(s);
@@ -459,10 +464,29 @@ const STYLES = {
   day:'https://tiles.openfreemap.org/styles/liberty',
   night:'https://tiles.openfreemap.org/styles/fiord'
 };
+// Sunrise / sunset (ms) for a day and place: standard sunrise equation, about ±2 min.
+function sunTimes(lat, lon, when = Date.now()){
+  const rad = Math.PI/180, jd = when/864e5 + 2440587.5;
+  const n = Math.round(jd - 2451545 - 0.0009 + lon/360);   // days since J2000 at local solar noon
+  const Js = n + 0.0009 - lon/360;                          // mean solar noon (lon east positive)
+  const M = ((357.5291 + 0.98560028*Js) % 360 + 360) % 360;
+  const C = 1.9148*Math.sin(M*rad) + 0.02*Math.sin(2*M*rad) + 0.0003*Math.sin(3*M*rad);
+  const L = (M + C + 180 + 102.9372) % 360;
+  const Jt = 2451545 + Js + 0.0053*Math.sin(M*rad) - 0.0069*Math.sin(2*L*rad);
+  const d = Math.asin(Math.sin(L*rad)*Math.sin(23.4397*rad));
+  const cw = (Math.sin(-0.833*rad) - Math.sin(lat*rad)*Math.sin(d)) / (Math.cos(lat*rad)*Math.cos(d));
+  if(cw < -1 || cw > 1) return null;
+  const w = Math.acos(cw)/rad;
+  const toMs = j => (j - 2440587.5)*864e5;
+  return {rise:toMs(Jt - w/360), set:toMs(Jt + w/360)};
+}
 function currentMode(){
   if(settings.mode) return settings.mode;
-  const h = new Date().getHours();
-  return (h >= 19 || h < 7) ? 'night' : 'day';
+  const here = (typeof pos !== 'undefined' && pos) || store.get('lastPos', null) || {lat:41.02, lon:28.97};
+  const t = sunTimes(here.lat, here.lon);
+  if(!t){ const h = new Date().getHours(); return (h >= 18 || h < 7) ? 'night' : 'day'; }
+  const now = Date.now();
+  return (now < t.rise - 10*60e3 || now > t.set + 20*60e3) ? 'night' : 'day';
 }
 let mode = currentMode();
 document.documentElement.dataset.mode = mode;
@@ -577,9 +601,11 @@ $('#btn-mode').onclick = () => {
   // Otomatik -> Gündüz -> Gece -> Otomatik
   settings.mode = settings.mode == null ? 'day' : settings.mode === 'day' ? 'night' : null;
   saveSettings(); applyMode(); renderModeBtn();
-  toast('Harita: ' + (settings.mode == null ? 'Otomatik (gün batımında gece)' : settings.mode === 'day' ? 'Gündüz' : 'Gece'), 1800);
+  let auto = 'Otomatik';
+  try{ const h = pos || {lat:41.02, lon:28.97}, t = sunTimes(h.lat, h.lon); if(t) auto += ` (gece ${clock(new Date(t.set + 20*60e3))}–${clock(new Date(t.rise - 10*60e3))})`; }catch(e){}
+  toast('Harita: ' + (settings.mode == null ? auto : settings.mode === 'day' ? 'Gündüz' : 'Gece'), 2200);
 };
-setInterval(() => { if(settings.mode == null){ applyMode(); renderModeBtn(); } }, 5*60*1000);
+setInterval(() => { if(settings.mode == null){ applyMode(); renderModeBtn(); } }, 60*1000);
 renderModeBtn();
 
 /* ================= GPS ================= */
@@ -655,13 +681,27 @@ function moveMarker(to){
   markerAnim = requestAnimationFrame(step);
 }
 
+// Anything faster than this is a GPS glitch (252 km/sa).
+const MAX_MS = 70;
+let glitchCount = 0;
 function handlePosition(f){
-  // speed fallback
-  if(lastFix && (f.speed == null || isNaN(f.speed) || f.speed < 0)){
-    const dt = (f.t - lastFix.t)/1000;
-    f.speed = dt > 0 ? hav(lastFix, f)/dt : 0;
+  f.recv = Date.now();
+  if(lastFix && !demoTimer){
+    const dt = (f.t - lastFix.t)/1000, d = hav(lastFix, f);
+    if(dt <= 0.3 && d < 8) return;                       // same fix delivered twice
+    const implied = dt > 0 ? d/dt : Infinity;
+    // a jump no motorcycle could make: drop it (unless it keeps happening, then the old fix was the wrong one)
+    // (a jump away from a rough first fix is the phone settling, not a glitch)
+    if(implied > MAX_MS && d > 60 && dt < 120 && (lastFix.acc || 0) < d/2 && glitchCount < 3){ glitchCount++; return; }
   }
-  if(f.speed == null || isNaN(f.speed) || f.speed < 0) f.speed = 0;
+  glitchCount = 0;
+  const gpsSpeed = typeof f.speed === 'number' && !isNaN(f.speed) && f.speed >= 0 && f.speed <= MAX_MS;
+  if(!gpsSpeed){
+    // no Doppler speed from the phone: estimate from movement, only over a long enough gap
+    const dt = lastFix ? (f.t - lastFix.t)/1000 : 0;
+    f.speed = dt >= 1 ? Math.min(MAX_MS, hav(lastFix, f)/dt) : (pos ? pos.speed : 0);
+    f.speedEst = true;
+  }
   const gpsOk = f.heading != null && !isNaN(f.heading) && f.heading >= 0;
   f.gpsHeading = gpsOk && f.speed >= 3;
   if(f.gpsHeading){ headingAnchor = f; }
@@ -677,11 +717,12 @@ function handlePosition(f){
   userMarker.setRotation(f.heading);
 
   while(posWaiters.length) posWaiters.shift()(f);
+  if(!handlePosition.saved || f.recv - handlePosition.saved > 120000){ handlePosition.saved = f.recv; store.set('lastPos', {lat:+f.lat.toFixed(3), lon:+f.lon.toFixed(3)}); }
 
   if(!centeredOnce && !dest){ centeredOnce = true; map.jumpTo({center:[f.lon, f.lat], zoom:15}); }
   $('#spd').textContent = Math.round(f.speed*3.6);
-  if(navigating && route) updateNav(f);
   if(navigating && rec && !demoTimer) recPoint(f);
+  if(navigating && route) updateNav(f);
   if(navigating) camera(f);
   else if(document.body.dataset.ui === 'idle') loadNearCams(f);
 }
@@ -723,7 +764,7 @@ $('#btn-view').onclick = () => {
 renderViewBtn();
 $('#btn-center').onclick = () => {
   if(!pos){ toast('Konum henüz bulunmadı.'); startGPS(); return; }
-  if(navigating){ follow = true; updateCenterBtn(); camera(pos); }
+  if(navigating){ follow = true; updateCenterBtn(); $('#btn-overview').classList.remove('on'); camera(pos); }
   else map.easeTo({center:[pos.lon, pos.lat], zoom:Math.max(map.getZoom(), 15), bearing:0, pitch:0, duration:600});
 };
 
@@ -1258,7 +1299,7 @@ function setUI(s){
 }
 const mk = (tag, cls, text) => { const e = document.createElement(tag); if(cls) e.className = cls; if(text != null) e.textContent = text; return e; };
 async function chooseDestination(d, opts = {}){
-  dest = d; stops = []; routes = []; selRoute = 0; route = null;
+  dest = d; stops = (opts.stops || []).slice(); routes = []; selRoute = 0; route = null;
   via = opts.via || []; gpxShown = opts.gpx || null;
   closeSheet(); renderStops(); drawRoute();
   setUI('preview');
@@ -1266,7 +1307,7 @@ async function chooseDestination(d, opts = {}){
   $('#p-go').disabled = $('#p-demo').disabled = true;
   if(destMarker) destMarker.remove();
   destMarker = new maplibregl.Marker({color:'#e5484d'}).setLngLat([d.lon, d.lat]).addTo(map);
-  if(!via.length) pushRecent(d);
+  if(!via.length && !opts.resume && !d.walk) pushRecent(d);
   setSum('Konum bekleniyor…', true);
   const from = await waitPos();
   if(dest !== d) return;
@@ -1433,12 +1474,69 @@ function recPoint(f){
   if(rec.lastT && f.speed > 1.5) rec.moving += Math.min(10, (f.t - rec.lastT)/1000);
   rec.lastT = f.t;
   if((f.acc || 0) > 35) return;
-  rec.max = Math.max(rec.max, f.speed*3.6);
+  if(!f.speedEst && (f.acc || 0) <= 25){
+    rec.sp = (rec.sp || []).concat(f.speed).slice(-3);
+    if(rec.sp.length === 3) rec.max = Math.max(rec.max, Math.min(...rec.sp)*3.6);
+  }
   const last = rec.pts[rec.pts.length-1];
   const pt = [+f.lon.toFixed(6), +f.lat.toFixed(6), Math.round(f.t/1000)];
   if(!last){ rec.pts.push(pt); return; }
   const d = hav({lat:last[1], lon:last[0]}, f);
-  if(d >= 20){ rec.dist += d; rec.pts.push(pt); }
+  const dt = Math.max(1, pt[2] - last[2]);
+  if(d >= 20 && d/dt <= MAX_MS){ rec.dist += d; rec.pts.push(pt); }
+}
+// Distance and top speed rebuilt from the saved track, skipping impossible jumps.
+function ptsDist(pts){
+  let d = 0;
+  for(let i = 1; i < pts.length; i++){
+    const s = hav({lat:pts[i-1][1], lon:pts[i-1][0]}, {lat:pts[i][1], lon:pts[i][0]});
+    if(s / Math.max(1, pts[i][2] - pts[i-1][2]) <= MAX_MS) d += s;
+  }
+  return d;
+}
+function ptsMax(pts){
+  // fastest stretch lasting at least 10 s
+  let best = 0, j = 0, acc = 0;
+  const seg = [0];
+  for(let i = 1; i < pts.length; i++){
+    const s = hav({lat:pts[i-1][1], lon:pts[i-1][0]}, {lat:pts[i][1], lon:pts[i][0]});
+    seg.push(s / Math.max(1, pts[i][2] - pts[i-1][2]) <= MAX_MS ? s : 0);
+  }
+  for(let i = 0; i < pts.length; i++){
+    if(i > 0) acc -= seg[i];
+    if(j < i){ j = i; acc = 0; }
+    while(j < pts.length - 1 && pts[j][2] - pts[i][2] < 10){ j++; acc += seg[j]; }
+    const dt = pts[j][2] - pts[i][2];
+    if(dt >= 10) best = Math.max(best, acc/dt);
+  }
+  return Math.min(best, MAX_MS) * 3.6;
+}
+const validMax = v => typeof v === 'number' && v > 0 && v <= MAX_MS*3.6;
+function repairRides(){
+  if(store.get('repair180', false)) return;
+  const trips = store.get('trips', []), fixed = {};
+  let odoDelta = 0;
+  trips.forEach(t => {
+    if(!t.pts || t.pts.length < 2) return;
+    const d = ptsDist(t.pts), m = ptsMax(t.pts);
+    if(!validMax(t.max) || t.max > m*1.5 + 15) t.max = Math.round(m);
+    if(t.dist - d > 200){
+      const k = d / t.dist;
+      odoDelta += (t.dist - d)/1000; t.dist = Math.round(d);
+      if(t.fuelL) t.fuelL = Math.round(t.fuelL*k*100)/100;
+      if(t.cost) t.cost = Math.round(t.cost*k*100)/100;
+    }
+    fixed[t.id] = t;
+  });
+  store.set('trips', trips);
+  store.set('tripStats', tripStats().map(x => {
+    const t = fixed[x.id];
+    if(t) return Object.assign(x, {max:t.max, dist:t.dist, fuelL:t.fuelL ?? x.fuelL, cost:t.cost ?? x.cost});
+    if(!validMax(x.max)) x.max = null;
+    return x;
+  }));
+  if(odoDelta > 0){ const o = odoCfg(); o.km = Math.max(0, Math.round((o.km - odoDelta)*100)/100); store.set('odo', o); }
+  store.set('repair180', true);
 }
 function recSave(recovered){
   const r = rec;
@@ -1449,7 +1547,8 @@ function recSave(recovered){
   const F = fuelCfg(), cons = realConsumption(F) || F.cons;
   const end = recovered && r.pts.length ? r.pts[r.pts.length - 1][2]*1000 : Date.now();
   const fuelL = Math.round(dist/1000*cons/100*100)/100;
-  const t = {id:r.start, start:r.start, end, dest:r.dest, dist:Math.round(dist), max:Math.round(r.max), moving:Math.round(r.moving), pts:r.pts,
+  const top = validMax(r.max) ? r.max : ptsMax(r.pts);
+  const t = {id:r.start, start:r.start, end, dest:r.dest, dist:Math.round(dist), max:Math.round(top), moving:Math.round(r.moving), pts:r.pts,
     fuelL, cost:F.price ? Math.round(fuelL*F.price*100)/100 : null};
   const trips = [t, ...store.get('trips', [])].slice(0, 25);
   while(trips.length && !store.set('trips', trips)) trips.pop();
@@ -1459,6 +1558,7 @@ function recSave(recovered){
   addOdo(dist/1000);
   setTimeout(() => toast(recovered ? `Yarım kalan sürüş kurtarıldı: ${fmtDist(t.dist)}` : `Sürüş kaydedildi: ${fmtDist(t.dist)}, en yüksek ${t.max} km/sa`, 5000), 1600);
   setTimeout(maintReminder, 7000);
+  return t;
 }
 const fmtDate = ms => new Date(ms).toLocaleString('tr-TR', {day:'numeric', month:'short', hour:'2-digit', minute:'2-digit'});
 
@@ -1482,7 +1582,7 @@ function showTrip(t){
   const cost = t.cost ?? (F.price ? fuelL*F.price : null);
   const overall = (t.end - t.start) > 0 ? t.dist/((t.end - t.start)/1000)*3.6 : 0;
   [[fmtDist(t.dist), '', 'Mesafe'], [fmtTime((t.end - t.start)/1000), '', 'Toplam süre'],
-   [Math.round(avg), 'km/sa', 'Ortalama hız (hareket)'], [t.max, 'km/sa', 'En yüksek hız'],
+   [Math.round(avg), 'km/sa', 'Ortalama hız (hareket)'], [validMax(t.max) ? Math.round(t.max) : '—', validMax(t.max) ? 'km/sa' : '', 'En yüksek hız'],
    [fmtTime(t.moving || 0), '', 'Hareket süresi'], [Math.round(overall), 'km/sa', 'Ortalama hız (genel)'],
    [fmtNum(fuelL), 'L', 'Tahmini yakıt'], [cost ? fmtTL(cost) : '—', '', 'Tahmini yakıt gideri']]
     .forEach(([v, u, l]) => { const s = mk('div', 'stat'), n = mk('b', null, v); if(u) n.append(mk('small', null, ' ' + u)); s.append(n, mk('span', null, l)); st.append(s); });
@@ -1491,7 +1591,8 @@ function showTrip(t){
   const del = mk('button', 'secondary', 'Sil');
   del.onclick = () => {
     if(!del.dataset.c){ del.dataset.c = '1'; del.textContent = 'Silinsin mi?'; return; }
-    store.set('trips', store.get('trips', []).filter(x => x.id !== t.id)); openTrips();
+    store.set('trips', store.get('trips', []).filter(x => x.id !== t.id));
+    store.set('tripStats', tripStats().filter(x => x.id !== t.id)); openTrips();
   };
   const back = mk('button', 'secondary wide', 'Listeye dön'); back.onclick = openTrips;
   acts.append(g, del, back); b.append(st, acts);
@@ -1816,7 +1917,7 @@ function openSettings(){
   fees.append(resetFees); b.append(fees);
   b.append(mk('div', 'eyebrow set-h', 'Veriler (yalnızca bu telefonda)'));
   const acts = mk('div', 's-actions');
-  settingDanger(acts, 'Sürüş kayıtlarını sil', 'Emin misin?', () => store.set('trips', []));
+  settingDanger(acts, 'Sürüş kayıtlarını sil', 'Emin misin?', () => { store.set('trips', []); store.set('tripStats', []); });
   settingDanger(acts, 'Kayıtlı yerleri sil', 'Emin misin?', () => { store.set('favs', []); store.set('recent', []); renderChips(); });
   b.append(acts);
   b.append(mk('p', 's-msg', 'Hız sınırları Karayolları Trafik Yönetmeliği Md. 100\'e göre: motosiklet şehir içi 50, çift yönlü yol 80, bölünmüş yol 90, otoyol 100 km/sa; motorlu bisiklet 30 / 45 / 45, otoyola giremez. Yol tipi ve levhalar OpenStreetMap verisinden gelir; her yerde bulunmayabilir. Levha varsa ve motosiklet sınırından düşükse levha esas alınır.'));
@@ -2031,7 +2132,7 @@ function openStats(period = 'month'){
   const km = T.reduce((a, t) => a + t.dist, 0)/1000;
   const total = T.reduce((a, t) => a + (t.end - t.start), 0)/1000;
   const moving = T.reduce((a, t) => a + (t.moving || 0), 0);
-  const max = T.reduce((a, t) => Math.max(a, t.max || 0), 0);
+  const max = T.reduce((a, t) => Math.max(a, validMax(t.max) ? t.max : 0), 0);
   const longest = T.reduce((a, t) => Math.max(a, t.dist), 0)/1000;
   const fuelLog = (F.log || []).filter(e => e.t >= from);
   const spent = fuelLog.reduce((a, e) => a + (e.cost || 0), 0);
@@ -2044,7 +2145,7 @@ function openStats(period = 'month'){
   tile(fmtTime(total), '', 'Toplam süre');
   tile(fmtTime(moving), '', 'Hareket süresi');
   tile(moving > 0 ? Math.round(km/(moving/3600)) : 0, 'km/sa', 'Ortalama hız');
-  tile(Math.round(max), 'km/sa', 'En yüksek hız');
+  tile(max ? Math.round(max) : '—', max ? 'km/sa' : '', 'En yüksek hız');
   tile(fmtNum(longest), 'km', 'En uzun sürüş');
   tile(T.length ? fmtNum(km/T.length) : 0, 'km', 'Sürüş başına');
   tile(fmtNum(estL), 'L', 'Tahmini yakıt');
@@ -2278,19 +2379,26 @@ function startNav(demo){
   if(!dest.walk) onRouteChanged(); else clearSafety();
   if(!demo && !dest.walk) checkFuelOnStart();
   renderFuelBadge();
-  lockScreen();
+  lockScreen(); saveActiveNav();
+  $('#btn-overview').classList.remove('on');
   const first = route.mans[0];
   setTimeout(() => speak((dest && dest.walk ? 'Yürüyüş başladı. ' : 'Sürüş başladı. ') + (first ? first.pre : '')), 150);
   if(demo) startDemo();
   else if(pos){ updateNav(pos); camera(pos); }
 }
+let arrived = false;
 function stopNav(){
+  const wasDemo = !!demoTimer, walk = !!(dest && dest.walk), done = arrived;
+  arrived = false;
   navigating = false; navState = null;
   if(demoTimer){ clearInterval(demoTimer); demoTimer = null; }
-  recSave(); closeSheet(); clearSafety(); renderFuelBadge();
-  unlockScreen(); speechSynthesis && speechSynthesis.cancel();
+  const t = recSave(); closeSheet(); clearSafety(); renderFuelBadge();
+  store.set('activeNav', null);
+  if(!done) try{ speechSynthesis.cancel(); }catch(e){}
+  unlockScreen();
   $('#offroute').classList.remove('show');
   clearTrip();
+  if(done && !wasDemo) arrivalSheet(t, walk);
 }
 $('#p-go').onclick = () => startNav(false);
 $('#p-demo').onclick = () => startNav(true);
@@ -2355,6 +2463,7 @@ function updateNav(f){
   // voice
   const v = Math.max(f.speed, 5);
   const far = Math.max(450, v*24), near = man.stop ? 30 : Math.max(120, v*8);
+  S.say = dist > near ? spokenDist(dist) + ' sonra, ' + lcTR(man.alert) : man.pre;
   const a = S.ann[n] || (S.ann[n] = {});
   if(!a.far && dist <= far && dist > near + 80){ a.far = true; speak(spokenDist(dist) + ' sonra, ' + lcTR(man.alert)); }
   if(!a.near && dist <= near){ a.near = a.far = true; speak(man.pre); }
@@ -2374,7 +2483,7 @@ async function reroute(f, msg){
     const r = (await fetchRoutes(f, routePoints(target), 0))[0];
     if(!navigating || dest !== target) return;
     r.tolls = target.walk ? null : estimateTolls(r);
-    route = r; drawRoute(); navState = newNavState(); navState.lastReroute = Date.now(); navState.onRoute = true;
+    route = r; drawRoute(); navState = newNavState(); navState.lastReroute = Date.now(); navState.onRoute = true; saveActiveNav();
     onRouteChanged();
   }catch(e){
     if(Date.now() - lastRerouteFail > 30000){ lastRerouteFail = Date.now(); toast(navigator.onLine === false ? 'İnternet yok. Bağlantı gelince rota yenilenecek.' : 'Yeni rota alınamadı, tekrar denenecek.'); }
@@ -2383,10 +2492,86 @@ async function reroute(f, msg){
 }
 function arrive(){
   if(!navigating) return;
-  speak('Hedefinize ulaştınız');
-  toast('Hedefe ulaştın.');
-  navigating = false;
-  setTimeout(stopNav, 1200);
+  speak(dest && dest.walk ? 'Motorunuza ulaştınız' : 'Hedefinize ulaştınız');
+  navigating = false; arrived = true;
+  setTimeout(stopNav, 1500);
+}
+
+$('.mcard').addEventListener('click', () => {
+  if(!navState || !navState.say) return;
+  const was = settings.muted; settings.muted = false; speak(navState.say); settings.muted = was;
+});
+
+/* ---------- overview: whole remaining route, tap again (or the centre button) to follow */
+function showOverview(){
+  if(!route || !navState) return;
+  if(!follow){ follow = true; updateCenterBtn(); $('#btn-overview').classList.remove('on'); if(pos) camera(pos, 500); return; }
+  follow = false; updateCenterBtn(); $('#btn-overview').classList.add('on');
+  const rest = sliceCoords(route, navState.along || 0, route.total), b = new maplibregl.LngLatBounds();
+  rest.forEach(c => b.extend(c)); if(pos) b.extend([pos.lon, pos.lat]);
+  const top = $('#nav-top').getBoundingClientRect().bottom || 160;
+  map.fitBounds(b, {padding:{top:top + 20, bottom:120, left:40, right:90}, bearing:0, pitch:0, duration:700, maxZoom:16});
+}
+$('#btn-overview').onclick = showOverview;
+
+/* ---------- weak GPS indicator */
+setInterval(() => {
+  const el = $('#gps-weak'); if(!el) return;
+  if(!navigating || demoTimer){ el.hidden = true; return; }
+  const age = pos ? (Date.now() - (pos.recv || 0))/1000 : 99;
+  const weak = age > 6 || (pos && pos.acc > 35);
+  el.hidden = !weak;
+  if(weak) el.textContent = age > 6 ? 'GPS sinyali yok · ' + Math.round(age) + ' sn' : 'GPS sinyali zayıf · ±' + Math.round(pos.acc) + ' m';
+}, 2000);
+
+/* ---------- resume a trip after the app was closed or reloaded */
+function saveActiveNav(){
+  if(!navigating || demoTimer || !dest) return;
+  store.set('activeNav', {t:Date.now(), dest:{name:dest.name, lat:dest.lat, lon:dest.lon, walk:!!dest.walk}, stops, via});
+}
+function offerResume(){
+  const a = store.get('activeNav', null);
+  if(!a || !a.dest || Date.now() - a.t > 4*3600e3){ store.set('activeNav', null); return; }
+  openSheet('Yarım kalan ' + (a.dest.walk ? 'yürüyüş' : 'sürüş'), a.dest.name);
+  const b = $('#s-body'), acts = mk('div', 's-actions');
+  b.append(mk('p', 's-msg', 'Uygulama sürüş sırasında kapandı. Aynı hedefe kaldığın yerden devam edebilirsin.'));
+  const go = mk('button', 'primary wide', 'Devam et');
+  go.onclick = async () => {
+    store.set('activeNav', null);
+    await chooseDestination(a.dest, {via:a.via || [], stops:a.stops || [], resume:true});
+  };
+  const no = mk('button', 'secondary wide', 'Vazgeç');
+  no.onclick = () => { store.set('activeNav', null); closeSheet(); };
+  acts.append(go, no); b.append(acts);
+}
+
+/* ---------- after arrival: ride summary and parking */
+function arrivalSheet(t, walk){
+  openSheet(walk ? 'Vardın' : 'Hedefe ulaştın', walk ? 'Motoruna ulaştın' : (t && t.dest) || 'Sürüş bitti');
+  const b = $('#s-body'), acts = mk('div', 's-actions');
+  if(t){
+    const st = mk('div', 'stats');
+    const avg = t.moving > 0 ? t.dist/t.moving*3.6 : 0;
+    [[fmtDist(t.dist), '', 'Mesafe'], [fmtTime((t.end - t.start)/1000), '', 'Süre'],
+     [Math.round(avg), 'km/sa', 'Ortalama hız'], [validMax(t.max) ? t.max : '—', validMax(t.max) ? 'km/sa' : '', 'En yüksek hız']]
+      .forEach(([v, u, l]) => { const s = mk('div', 'stat'), n = mk('b', null, v); if(u) n.append(mk('small', null, ' ' + u)); s.append(n, mk('span', null, l)); st.append(s); });
+    b.append(st);
+  }
+  if(walk && store.get('park', null)){
+    const rm = mk('button', 'primary wide', 'Park yerini kaldır');
+    rm.onclick = () => { store.set('park', null); renderPark(); closeSheet(); toast('Park yeri kaldırıldı', 2000); };
+    acts.append(rm);
+  } else if(!walk){
+    const pk = mk('button', 'primary wide', 'Park yerini kaydet');
+    pk.onclick = async () => {
+      const f = await waitPos(5000); if(!f) return;
+      store.set('park', {lat:f.lat, lon:f.lon, t:Date.now(), acc:Math.round(f.acc || 0)}); renderPark(); closeSheet();
+      toast('Park yeri kaydedildi', 2000);
+    };
+    acts.append(pk);
+  }
+  const ok = mk('button', 'secondary wide', 'Kapat'); ok.onclick = closeSheet; acts.append(ok);
+  b.append(acts);
 }
 
 /* ================= demo ride ================= */
@@ -2428,13 +2613,14 @@ if('serviceWorker' in navigator && location.protocol === 'https:'){
 /* ================= boot ================= */
 syncToggles(); renderChips(); startGPS(); enableCompass();
 document.querySelector('#cam-alert .cam-ico').innerHTML = ICON.cam;
-renderPark(); tripStats(); recoverRide(); maintReminder();
+renderPark(); tripStats(); repairRides(); recoverRide(); maintReminder();
+setTimeout(offerResume, 800);
 setTimeout(() => loadFacilities(), 2500);
 if(!window.matchMedia('(display-mode: standalone)').matches && /iPhone|iPad/.test(navigator.userAgent) && !store.get('hintShown', false)){
   store.set('hintShown', true);
   setTimeout(() => toast('Uygulama gibi kullanmak için: Paylaş › Ana Ekrana Ekle', 7000), 1500);
 }
-const WHATS_NEW = 'Yeni: rotalar varsayılan olarak ana yollardan (Ara sokaklar ayrı seçenek), Osmangazi ve 1915 köprüleri artık algılanıyor, köprü ücretleri Ayarlar\'dan düzenlenebilir.';
+const WHATS_NEW = 'Düzeltme: hatalı GPS sıçramaları artık hız ve mesafeye yazılmıyor, eski kayıtlar onarıldı. Yeni: yönlendirme kartına dokununca tekrar okur, tüm rota görünümü, gün batımına göre gece modu, varışta park kaydı, yarım kalan sürüşe devam.';
 const seenVersion = store.get('seenVersion', null);
 if(seenVersion && seenVersion !== VERSION) setTimeout(() => toast('MotoNav ' + VERSION + ' — ' + WHATS_NEW, 9000), 1200);
 store.set('seenVersion', VERSION);
