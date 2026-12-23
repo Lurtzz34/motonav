@@ -1,5 +1,5 @@
 // MotoNav service worker — bump VERSION on every release so phones pick up the update.
-const VERSION = '1.10.0';
+const VERSION = '2.0.1';
 const SHELL_CACHE = 'motonav-shell-' + VERSION;
 const TILE_CACHE = 'motonav-tiles';
 const TILE_LIMIT = 3000;
@@ -12,7 +12,15 @@ const SHELL = [
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(SHELL_CACHE).then(c =>
-    Promise.all(SHELL.map(u => c.add(u).catch(() => null)))));
+    Promise.all(SHELL.map(async u=>{
+      try{ await c.add(new Request(u,{cache:'reload'})); }
+      catch(err){
+        if(u==='./index.html') throw err;
+        const old=await caches.match(u);
+        if(old)await c.put(u,old);
+        else if(u.endsWith('maplibre-gl.js'))throw err;
+      }
+    }))));
 });
 
 self.addEventListener('activate', e => {
@@ -61,7 +69,7 @@ self.addEventListener('fetch', e => {
       const net = fetch(req).then(res => {
         if(res.ok){ c.put(req, res.clone()); if(++puts % 100 === 0) trimTiles(); }
         return res;
-      }).catch(() => hit);
+      }).catch(() => hit || Response.error());
       return hit || net;
     })());
     return;

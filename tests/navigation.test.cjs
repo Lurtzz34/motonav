@@ -12,7 +12,7 @@ const $ = id => {
   if(!elements.has(id)) elements.set(id,{textContent:'',hidden:false,style:{},firstElementChild:{style:{}},setAttribute(){},classList:{toggle(){},remove(){}},dataset:{}});
   return elements.get(id);
 };
-const ctx = vm.createContext({console, $, Date, Math, store:{get:(k,d)=>db.has(k)?structuredClone(db.get(k)):d,set:(k,v)=>{db.set(k,structuredClone(v));return true}},
+const ctx = vm.createContext({console, $, Date, Math, settings:{}, store:{get:(k,d)=>db.has(k)?structuredClone(db.get(k)):d,set:(k,v)=>{db.set(k,structuredClone(v));return true}},
   navigator:{onLine:true}, document:{body:{dataset:{ui:'nav'}}}, setTimeout(){}, clearTimeout(){}, setInterval(){},
   drawRoute(){}, setIcon(){}, updateLimit(){}, updateCameras(){}, checkFuelDuring(){}, renderStops(){}, saveActiveNav(){},
   speak(){}, toast(){}, loadNearCams(){}, onRouteChanged(){}, clearSafety(){}, estimateTolls(){return null},
@@ -28,6 +28,7 @@ vm.runInContext([
   part('function projectOnRoute','/* ================= tolls'),
   part('function recStart','function recSave'),
   part('function tripStats','function rideAverage'),
+  part('function routePassages','function passageTitle'),part('function updatePassage','function appendPassages'),
   part('function newNavState','function resetNavDisplay'),
   part('function updateNav','let lastRerouteSpeech'),
   part('let lastRerouteSpeech','function arrive(){')
@@ -155,4 +156,24 @@ test('motorcycle bridge charge works both ways and roundtrip, manual fee wins',(
 test('reject incomplete or non-motorcycle tariff files',()=>{
   assert.equal(evaluate("validTariff({vehicleClass:1,date:'2026-12-23'})"),false);
   assert.equal(evaluate("validTariff({vehicleClass:6,date:'2026-12-23',fees:{b15:10}})"),false);
+});
+
+test('planned crossings appear in travel order with direction, ferry legs excluded',()=>{
+  const items=evaluate("testBridge([[29.08,41.09],[29.04,41.09],[29.01,41.045],[29.05,41.045]]).items");
+  assert.equal(items.map(i=>i.id).join(','),'fsm,b15');
+  assert.equal(items[0].direction,'Asya → Avrupa');
+  assert.equal(items[1].direction,'Avrupa → Asya');
+  assert.equal(evaluate("estimateTolls({coords:[[29.01,41.045],[29.05,41.045]],cum:[0,5000],mans:[{ferry:true,idx:0,end:1}],tollSegs:[],total:5000,time:300}).items.length"),0);
+});
+test('Osmangazi roundtrip counts each crossing once',()=>{
+  assert.equal(evaluate("testBridge([[29.51,40.73],[29.51,40.78],[29.51,40.73]]).items.filter(i=>i.id==='ogz').length"),2);
+});
+test('only continuous, matched GPS records passage and demo cannot record',()=>{
+  run("route=buildRoute([[0,0],[0.001,0]],[{idx:0},{idx:1}],15,'test');route.tolls={items:[{kind:'fac',id:'test',name:'Test',at:50,fee:25}]};rec={};navState=newNavState();demoMode=false");
+  for(const [t,d] of [[1000,40],[18000,60]])run('updatePassage(route,navState,{...pointAt(route,'+d+'),t:'+t+'},'+d+')');
+  assert.equal(run('rec.crossings'),undefined);
+  run('navState=newNavState();demoMode=true;updatePassage(route,navState,{...pointAt(route,40),t:20000},40);updatePassage(route,navState,{...pointAt(route,60),t:21000},60)');
+  assert.equal(run('rec.crossings'),undefined);
+  run('demoMode=false;navState=newNavState();updatePassage(route,navState,{...pointAt(route,40),t:22000},40);updatePassage(route,navState,{...pointAt(route,60),t:23000},60)');
+  assert.equal(run('rec.crossings.length'),1);
 });
