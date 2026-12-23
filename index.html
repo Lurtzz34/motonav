@@ -159,6 +159,24 @@ body[data-ui="idle"] #top + #fabs{}
 #btn-mute{width:60px;height:60px;border-radius:16px;background:var(--card-2);color:#fff}
 #btn-mute.off{color:var(--danger)}
 .stop{height:60px;padding:0 20px;border-radius:16px;background:var(--danger);color:#fff;font:700 18px var(--f-ui)}
+.trip-label{font:600 11px/1.1 var(--f-ui);color:var(--card-muted)}
+#nav-progress{height:4px;border-radius:4px;background:#424b57;margin-top:5px;overflow:hidden}
+#nav-progress span{display:block;height:100%;width:0;background:var(--amber);border-radius:4px;transition:width .3s}
+#offroute,#gps-weak{max-width:100%;white-space:normal}
+.mstreet{color:var(--card-ink)}
+.remain{white-space:normal;overflow:visible;font-size:14px;line-height:1.2}
+#nav-bottom{grid-template-columns:auto minmax(0,1fr) auto auto;gap:8px}
+.speed{min-width:0;flex-direction:column;align-items:center;gap:1px}
+#spd{font-size:clamp(36px,12vw,56px)}
+#btn-mute{width:48px;height:52px}
+.stop{height:52px;padding:0 12px;font-size:16px;min-width:60px}
+#btn-stop[data-confirm]{font-size:12px;max-width:72px;padding:0 6px}
+body[data-ui="nav"] #fabs{bottom:calc(var(--sb) + 126px);gap:8px}
+body[data-ui="nav"] .fab{width:52px;height:52px}
+#p-retry{height:44px}
+.route-note{color:var(--muted);font-weight:600}
+@media(max-width:380px){.micon{width:66px;height:66px}.micon .ico{width:48px;height:48px}.mdist{font-size:43px}.mstreet{font-size:16px}.eta{font-size:25px}.remain{font-size:12px}#nav-bottom{gap:6px}}
+@media(max-height:500px) and (orientation:landscape){#nav-top{left:var(--gl);right:auto;width:min(48vw,400px);margin:0}.micon{width:54px;height:54px}.micon .ico{width:40px;height:40px}.mdist{font-size:36px}.mstreet{font-size:15px}body[data-ui="nav"] #fabs{flex-direction:row;bottom:calc(var(--sb) + 98px)}body[data-ui="nav"] .fab{width:44px;height:44px}}
 #demo-tag{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(var(--sb) + 92px);z-index:5;background:var(--amber);color:var(--amber-ink);font:700 13px var(--f-ui);letter-spacing:.08em;padding:4px 10px;border-radius:8px}
 
 /* ---------- marker */
@@ -259,6 +277,14 @@ input{-webkit-user-select:text;user-select:text}
 .s-msg{color:var(--muted);padding:6px 2px;margin:0;line-height:1.45}
 @media (prefers-reduced-motion:reduce){.micon .ico{transition:none}#limit.over{animation:none}}
 @media (min-width:700px){.mdist{font-size:64px}}
+#preview{max-height:68dvh;overflow-y:auto;gap:9px}
+#preview>*{flex-shrink:0}
+#preview .actions{position:sticky;bottom:0;background:var(--panel);padding:5px 0}
+#p-bike{font-size:14px;font-weight:600;color:var(--muted)}
+#p-bike.low{color:var(--danger)}
+#results a{padding:12px;color:var(--route)}
+#q{font-size:16px}
+@media(max-width:390px){#preview .secondary{padding:0 10px;min-width:48px}#p-go{font-size:17px}}
 </style>
 </head>
 <body data-ui="idle">
@@ -267,7 +293,8 @@ input{-webkit-user-select:text;user-select:text}
 <section id="top" class="only-idle">
   <div class="searchbar">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 21 21"/></svg>
-    <input id="q" type="search" placeholder="Nereye gidiyoruz?" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="search" aria-label="Adres ara">
+    <input id="q" type="search" placeholder="Yer, adres veya konum linki" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="search" aria-label="Adres ara">
+    <button id="q-search" class="iconbtn" style="color:var(--route);font-weight:700">Ara</button>
     <button id="q-clear" class="iconbtn" hidden aria-label="Aramayı temizle"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
   </div>
   <ul id="results" hidden></ul>
@@ -291,8 +318,10 @@ input{-webkit-user-select:text;user-select:text}
     <button id="p-close" class="iconbtn" aria-label="Kapat"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
   </div>
   <div id="p-sum" class="p-sum msg">Rota hesaplanıyor…</div>
+  <button id="p-retry" class="secondary" hidden>Rotayı tekrar hesapla</button>
   <button id="p-toll" class="toll-row" hidden></button>
   <div id="p-cams" class="cam-row" hidden></div>
+  <div id="p-bike" class="r-s" hidden></div>
   <div id="p-alts" hidden></div>
   <div class="seg" id="p-style" role="group" aria-label="Rota tipi">
     <button data-style="main">Ana yollar</button><button data-style="side">Ara sokaklar</button><button data-style="curvy">Virajlı</button>
@@ -311,12 +340,12 @@ input{-webkit-user-select:text;user-select:text}
 </section>
 
 <section id="nav-top" class="only-nav" aria-live="polite">
-  <div class="mcard">
+  <div class="mcard" role="button" tabindex="0" aria-label="Sonraki yönlendirmeyi tekrar oku">
     <div id="m-icon" class="micon"><span class="ico"></span><b class="badge"></b></div>
     <div class="mtext"><div id="m-dist" class="mdist">—</div><div id="m-text" class="mstreet"></div></div>
   </div>
   <div id="m-next" class="mnext" hidden><span class="lbl">Sonra</span><div id="m-next-icon" class="micon sm"><span class="ico"></span><b class="badge"></b></div><span id="m-next-text"></span></div>
-  <div id="offroute">Rota yeniden hesaplanıyor…</div>
+  <div id="offroute" role="status">Rota yeniden hesaplanıyor…</div>
   <div id="cam-alert" hidden><span class="cam-ico"></span><span id="cam-text"></span></div>
   <div id="gps-weak" hidden></div>
 </section>
@@ -326,8 +355,8 @@ input{-webkit-user-select:text;user-select:text}
 <div id="limit" class="only-nav" hidden aria-label="Hız sınırı"><span id="limit-v"></span><small id="limit-src"></small></div>
 
 <section id="nav-bottom" class="only-nav">
-  <div class="speed"><span id="spd">0</span><small>km/sa</small></div>
-  <div class="trip"><div id="eta" class="eta">--:--</div><div id="remain" class="remain">—</div></div>
+  <div class="speed"><span id="spd">—</span><small>km/sa</small></div>
+  <div class="trip"><div class="trip-label">Tahmini varış</div><div id="eta" class="eta">--:--</div><div id="remain" class="remain">—</div><div id="nav-progress" role="progressbar" aria-label="Rota ilerlemesi" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><span></span></div></div>
   <button id="btn-mute" aria-label="Sesi aç / kapat"></button>
   <button id="btn-stop" class="stop">Bitir</button>
 </section>
@@ -346,7 +375,7 @@ input{-webkit-user-select:text;user-select:text}
 
 <script>
 'use strict';
-const VERSION = '1.8.0';
+const VERSION = '1.10.0';
 
 /* ================= helpers ================= */
 const $ = s => document.querySelector(s);
@@ -366,7 +395,7 @@ const D2R = Math.PI/180, R2D = 180/Math.PI;
 function hav(a, b){
   const dLat=(b.lat-a.lat)*D2R, dLon=(b.lon-a.lon)*D2R;
   const x=Math.sin(dLat/2)**2+Math.cos(a.lat*D2R)*Math.cos(b.lat*D2R)*Math.sin(dLon/2)**2;
-  return 2*6371000*Math.asin(Math.sqrt(x));
+  return 2*6371000*Math.asin(Math.sqrt(Math.max(0, Math.min(1, x))));
 }
 function brg(a, b){
   const y=Math.sin((b.lon-a.lon)*D2R)*Math.cos(b.lat*D2R);
@@ -455,7 +484,7 @@ let follow = true, centeredOnce = false;
 let route = null, dest = null, stops = [], routes = [], selRoute = 0, stopMarkers = [], rec = null;
 let via = [], gpxShown = null; // GPX: points the route must pass through (no stop announcements)
 const routePoints = d => [...stops, ...via.map(v => ({lat:v.lat, lon:v.lon, through:true})), d];
-let navigating = false, navState = null, demoTimer = null, watchId = null;
+let navigating = false, navState = null, demoTimer = null, watchId = null, demoMode = false, realPosition = null;
 let wakeLock = null, routeReq = 0;
 const posWaiters = [];
 
@@ -536,15 +565,21 @@ function drawRoute(){
   const alts = navigating ? [] : routes.map((r, i) => ({type:'Feature', properties:{i}, geometry:{type:'LineString', coordinates:r.coords}})).filter(f => f.properties.i !== selRoute);
   map.getSource('route-alt').setData({type:'FeatureCollection', features:alts});
   map.getSource('route-toll').setData({type:'FeatureCollection', features:tollFeatures(route, from)});
-  if(trackPts) map.getSource('track').setData({type:'Feature', geometry:{type:'LineString', coordinates:trackPts}});
+  if(trackPts) map.getSource('track').setData({type:'Feature', geometry:{type:'MultiLineString', coordinates:trackPts}});
   map.getSource('gpx').setData(gpxShown && gpxShown.length > 1 ? {type:'Feature', geometry:{type:'LineString', coordinates:gpxShown}} : {type:'FeatureCollection', features:[]});
 }
 let trackPts = null;
 function showTrack(pts){
-  trackPts = pts.map(p => [p[0], p[1]]);
-  drawRoute();
-  if(trackPts.length < 2) return;
-  const b = new maplibregl.LngLatBounds(); trackPts.forEach(c => b.extend(c));
+  const lines=[]; let line=[], prev=null;
+  for(const p of Array.isArray(pts) ? pts : []){
+    if(!validTrackPoint(p)){ if(line.length>1) lines.push(line); line=[]; prev=null; continue; }
+    if(prev && !trackSegment(prev,p)){ if(line.length>1) lines.push(line); line=[]; }
+    line.push([p[0],p[1]]); prev=p;
+  }
+  if(line.length>1) lines.push(line);
+  trackPts=lines; drawRoute();
+  if(!trackPts.length) return;
+  const b = new maplibregl.LngLatBounds(); trackPts.flat().forEach(c => b.extend(c));
   const h = $('#sheet2').getBoundingClientRect().height || 300;
   map.fitBounds(b, {padding:{top:60, bottom:h + 30, left:40, right:80}, bearing:0, pitch:0, duration:700, maxZoom:16});
 }
@@ -558,6 +593,7 @@ const stopFollow = e => { if(e && e.originalEvent){ follow = false; updateCenter
 map.on('dragstart', stopFollow);
 map.on('rotatestart', stopFollow);
 map.on('pitchstart', stopFollow);
+map.on('zoomstart', stopFollow);
 
 map.on('click', e => {
   if(navigating) return;
@@ -619,11 +655,12 @@ function startGPS(){
   watchId = navigator.geolocation.watchPosition(onGeo, onGeoErr, {enableHighAccuracy:true, maximumAge:1000, timeout:20000});
 }
 function onGeo(p){
-  if(demoTimer) return;
+  if(demoMode) return;
   handlePosition({lat:p.coords.latitude, lon:p.coords.longitude, acc:p.coords.accuracy,
     heading:p.coords.heading, speed:p.coords.speed, t:p.timestamp || Date.now()});
 }
 function onGeoErr(e){
+  if(e.code===1 && watchId!=null){navigator.geolocation.clearWatch(watchId);watchId=null;}
   if(e.code === 1) toast('Konum izni kapalı. iPhone: Ayarlar › Gizlilik › Konum Servisleri › Safari Web Siteleri › "Kullanırken" seç.', 9000);
   else if(!pos) toast('Konum bekleniyor… Açık alanda daha hızlı bulunur.', 4000);
 }
@@ -641,7 +678,7 @@ function onOrient(e){
   if(h == null) return;
   h = (h + screenAngle()) % 360;
   compass = {h, t:Date.now()};
-  if(pos && pos.speed < 4){ pos.heading = h; onHeadingChange(h); }
+  if(pos && !demoMode && pos.speed < 4){ pos.heading = h; onHeadingChange(h); }
 }
 let compassOn = false;
 function enableCompass(){
@@ -670,8 +707,8 @@ let markerAnim = null;
 function moveMarker(to){
   if(!userMarker) return;
   const from = userMarker.getLngLat ? userMarker.getLngLat() : null;
-  if(!from || hav({lat:from.lat, lon:from.lng}, to) > 150){ userMarker.setLngLat([to.lon, to.lat]); return; }
   cancelAnimationFrame(markerAnim);
+  if(!from || hav({lat:from.lat, lon:from.lng}, to) > 150){ userMarker.setLngLat([to.lon, to.lat]); return; }
   const t0 = performance.now(), dur = 850;
   const step = now => {
     const k = Math.min(1, (now - t0)/dur);
@@ -683,27 +720,40 @@ function moveMarker(to){
 
 // Anything faster than this is a GPS glitch (252 km/sa).
 const MAX_MS = 70;
-let glitchCount = 0;
+const MAX_KMH = MAX_MS * 3.6;
+const validSpeed = v => Number.isFinite(v) && v >= 0 && v <= MAX_MS;
+const freshFix = f => !!f && Number.isFinite(f.t) && Date.now() - f.t <= 8000 && f.t <= Date.now() + 2000;
+const accurateFix = (f, limit = 35) => Number.isFinite(f.acc) && f.acc >= 0 && f.acc <= limit;
+let glitchCount = 0, settlingFix = null;
 function handlePosition(f){
   f.recv = Date.now();
-  if(lastFix && !demoTimer){
-    const dt = (f.t - lastFix.t)/1000, d = hav(lastFix, f);
-    if(dt <= 0.3 && d < 8) return;                       // same fix delivered twice
-    const implied = dt > 0 ? d/dt : Infinity;
-    // a jump no motorcycle could make: drop it (unless it keeps happening, then the old fix was the wrong one)
-    // (a jump away from a rough first fix is the phone settling, not a glitch)
-    if(implied > MAX_MS && d > 60 && dt < 120 && (lastFix.acc || 0) < d/2 && glitchCount < 3){ glitchCount++; return; }
+  if(!Number.isFinite(f.lat) || !Number.isFinite(f.lon) || Math.abs(f.lat)>90 || Math.abs(f.lon)>180 || !freshFix(f)) return;
+  const prev = lastFix;
+  const dt = prev ? (f.t - prev.t)/1000 : 0, d = prev ? hav(prev, f) : 0;
+  if(prev && dt <= 0) return; // duplicate or out-of-order timestamp
+  if(prev && dt < 0.3 && d < 8) return;
+  f.discontinuity = !prev || dt > 30;
+  if(prev && !demoMode && dt <= 30 && d/dt > MAX_MS && d > Math.max(25, (prev.acc || 0) + (f.acc || 0))){
+    // Only re-anchor after three mutually consistent fixes; never record the jump.
+    const gap = settlingFix ? (f.t - settlingFix.t)/1000 : 0;
+    glitchCount = gap > 0 && gap <= 10 && hav(settlingFix, f)/gap <= MAX_MS ? glitchCount + 1 : 1;
+    settlingFix = f;
+    if(glitchCount < 3 || !accurateFix(f)) return;
+    f.discontinuity = true;
   }
-  glitchCount = 0;
-  const gpsSpeed = typeof f.speed === 'number' && !isNaN(f.speed) && f.speed >= 0 && f.speed <= MAX_MS;
+  glitchCount = 0; settlingFix = null;
+  const gpsSpeed = validSpeed(f.speed) && accurateFix(f) && (!f.discontinuity || !prev || demoMode);
   if(!gpsSpeed){
-    // no Doppler speed from the phone: estimate from movement, only over a long enough gap
-    const dt = lastFix ? (f.t - lastFix.t)/1000 : 0;
-    f.speed = dt >= 1 ? Math.min(MAX_MS, hav(lastFix, f)/dt) : (pos ? pos.speed : 0);
+    // Never convert a coordinate teleport into a capped (252 km/sa) speed.
+    const implied = prev && dt >= 1 && dt <= 10 && accurateFix(prev) && accurateFix(f) && !f.discontinuity ? d/dt : NaN;
+    const noise = Math.max(4, ((prev && prev.acc || 0) + (f.acc || 0))*0.5);
+    f.speed = validSpeed(implied) && d > noise ? implied : 0;
     f.speedEst = true;
   }
-  const gpsOk = f.heading != null && !isNaN(f.heading) && f.heading >= 0;
-  f.gpsHeading = gpsOk && f.speed >= 3;
+  f.speedKnown = gpsSpeed || (prev && dt >= 1 && dt <= 10 && accurateFix(prev) && accurateFix(f) && !f.discontinuity && validSpeed(d/dt));
+  const gpsOk = Number.isFinite(f.heading) && f.heading >= 0 && f.heading < 360;
+  f.gpsHeading = gpsOk && gpsSpeed && f.speed >= 3;
+  if(f.discontinuity) headingAnchor = null;
   if(f.gpsHeading){ headingAnchor = f; }
   else if(compass && Date.now() - compass.t < 2000){ f.heading = compass.h; }
   else if(headingAnchor && hav(headingAnchor, f) > 4){ f.heading = brg(headingAnchor, f); headingAnchor = f; }
@@ -716,20 +766,25 @@ function handlePosition(f){
   else userMarker.setLngLat([f.lon, f.lat]);
   userMarker.setRotation(f.heading);
 
-  while(posWaiters.length) posWaiters.shift()(f);
-  if(!handlePosition.saved || f.recv - handlePosition.saved > 120000){ handlePosition.saved = f.recv; store.set('lastPos', {lat:+f.lat.toFixed(3), lon:+f.lon.toFixed(3)}); }
+  for(let i = posWaiters.length - 1; i >= 0; i--) if(posWaiters[i](f)) posWaiters.splice(i, 1);
+  if(!demoMode && accurateFix(f,60) && (!handlePosition.saved || f.recv - handlePosition.saved > 120000)){ handlePosition.saved = f.recv; store.set('lastPos', {lat:+f.lat.toFixed(3), lon:+f.lon.toFixed(3)}); }
 
   if(!centeredOnce && !dest){ centeredOnce = true; map.jumpTo({center:[f.lon, f.lat], zoom:15}); }
-  $('#spd').textContent = Math.round(f.speed*3.6);
-  if(navigating && rec && !demoTimer) recPoint(f);
+  $('#spd').textContent = f.speedKnown ? (f.speedEst ? '≈' : '') + Math.round(f.speed*3.6) : '—';
+  if(navigating && rec && !demoMode) recPoint(f);
   if(navigating && route) updateNav(f);
   if(navigating) camera(f);
-  else if(document.body.dataset.ui === 'idle') loadNearCams(f);
+  else if(document.body.dataset.ui === 'idle' && pos === f && !demoMode) loadNearCams(f);
 }
 
 function waitPos(ms = 15000){
-  if(pos) return Promise.resolve(pos);
-  return new Promise(res => { posWaiters.push(res); setTimeout(() => res(pos), ms); });
+  if(freshFix(pos) && accurateFix(pos, 60)) return Promise.resolve(pos);
+  return new Promise(res => {
+    const accept = f => { if(!freshFix(f) || !accurateFix(f, 60)) return false; clearTimeout(t); res(f); return true; };
+    const t = setTimeout(() => { const i = posWaiters.indexOf(accept); if(i >= 0) posWaiters.splice(i, 1); res(null); }, ms);
+    posWaiters.push(accept);
+    startGPS();
+  });
 }
 
 /* ---------- camera / view modes */
@@ -746,8 +801,8 @@ function camera(f, dur){
   const kmh = f.speed*3.6;
   const zoom = (kmh > 90 ? 15.2 : kmh > 55 ? 15.9 : 16.8) + V.dz;
   map.easeTo({center:[f.lon, f.lat], bearing:V.north ? 0 : f.heading, pitch:V.pitch, zoom,
-    padding:{top:Math.round(innerHeight*V.top), bottom:0, left:0, right:0},
-    duration:dur ?? (demoTimer ? 950 : 900), easing:t => t});
+    padding:{top:Math.round(Math.min(innerHeight*0.52, Math.max(innerHeight*V.top, $('#nav-top').getBoundingClientRect().bottom))), bottom:$('#nav-bottom').getBoundingClientRect().height + 8, left:0, right:0},
+    duration:dur ?? (demoMode ? 950 : 900), easing:t => t});
 }
 const VIEW_ICON = {
   follow3d:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linejoin="round"><path d="M6 20 10 4h4l4 16z"/><path d="M8 13h8"/></svg>',
@@ -763,19 +818,27 @@ $('#btn-view').onclick = () => {
 };
 renderViewBtn();
 $('#btn-center').onclick = () => {
-  if(!pos){ toast('Konum henüz bulunmadı.'); startGPS(); return; }
+  if(!freshFix(pos) && !demoMode){
+    if(watchId!=null){navigator.geolocation.clearWatch(watchId);watchId=null;}
+    toast('Güncel konum bekleniyor…');startGPS();
+    waitPos().then(f=>{if(f && !navigating && !dest) map.easeTo({center:[f.lon,f.lat],zoom:15});});
+    return;
+  }
   if(navigating){ follow = true; updateCenterBtn(); $('#btn-overview').classList.remove('on'); camera(pos); }
   else map.easeTo({center:[pos.lon, pos.lat], zoom:Math.max(map.getZoom(), 15), bearing:0, pitch:0, duration:600});
 };
 
 /* ================= search ================= */
+$('#q-search').onclick=()=>{doSearch.cancel();runSearch(true);};
 const qEl = $('#q');
 let searchSeq = 0;
-qEl.addEventListener('input', () => { $('#q-clear').hidden = !qEl.value; doSearch(); });
+qEl.addEventListener('input', () => { searchSeq++; $('#q-clear').hidden = !qEl.value; doSearch(); });
 qEl.addEventListener('focus', () => { if(qEl.value.trim().length >= 3) $('#results').hidden = false; });
-qEl.addEventListener('keydown', e => { if(e.key === 'Enter'){ e.preventDefault(); runSearch(); } });
-$('#q-clear').onclick = () => { qEl.value = ''; $('#q-clear').hidden = true; $('#results').hidden = true; qEl.focus(); };
-const doSearch = debounce(runSearch, 380);
+qEl.addEventListener('keydown', e => { if(e.key === 'Enter'){ e.preventDefault(); doSearch.cancel(); runSearch(true); } });
+$('#q-clear').onclick = () => { searchSeq++; doSearch.cancel(); qEl.value = ''; $('#q-clear').hidden = true; $('#results').hidden = true; qEl.focus(); };
+let searchTimer;
+function doSearch(){doSearch.cancel();searchTimer=setTimeout(()=>runSearch(false),450);}
+doSearch.cancel=()=>clearTimeout(searchTimer);
 
 // Search asks two geocoders at once, merges them and ranks: exact name match first, then places near you.
 const TR_FOLD = {'ç':'c','ğ':'g','ı':'i','i̇':'i','ö':'o','ş':'s','ü':'u','â':'a','î':'i','û':'u'};
@@ -808,10 +871,10 @@ function scoreHit(h, q){
 }
 async function searchPhoton(q){
   const bias = pos ? `&lat=${pos.lat}&lon=${pos.lon}` : '&lat=41.02&lon=28.97';
-  const r = await fetchT(`https://photon.komoot.io/api/?q=${encodeURIComponent(q)}&limit=10${bias}&location_bias_scale=0.3`, 8000);
+  const r = await fetchT(`https://photon.komoot.io/api/?q=${encodeURIComponent(q)}&limit=24${bias}&location_bias_scale=0.3`, 8000);
   if(!r.ok) throw new Error('photon');
   const j = await r.json();
-  return (j.features || []).map(ft => {
+  return (j.features || []).filter(ft => ft.geometry?.coordinates && (!ft.properties?.countrycode || ft.properties.countrycode.toUpperCase()==='TR')).map(ft => {
     const p = ft.properties || {};
     const street = [p.street, p.housenumber].filter(Boolean).join(' ');
     const name = p.name || street || p.district || p.city || 'Adsız yer';
@@ -823,7 +886,7 @@ async function searchPhoton(q){
 }
 async function searchNominatim(q){
   const vb = pos ? `&viewbox=${pos.lon-0.6},${pos.lat+0.45},${pos.lon+0.6},${pos.lat-0.45}` : '&viewbox=28.3,41.4,29.6,40.8';
-  const r = await fetchT(`https://nominatim.openstreetmap.org/search?format=jsonv2&limit=8&countrycodes=tr&accept-language=tr${vb}&q=${encodeURIComponent(q)}`, 8000);
+  const r = await fetchT(`https://nominatim.openstreetmap.org/search?format=jsonv2&limit=16&countrycodes=tr&accept-language=tr${vb}&q=${encodeURIComponent(q)}`, 8000);
   if(!r.ok) throw new Error('nominatim');
   const n = await r.json();
   return n.map(x => {
@@ -832,59 +895,112 @@ async function searchNominatim(q){
       kind:PLACE_KIND[x.type] || PLACE_KIND[x.addresstype] || '', poi:POI_KEYS.includes(x.category) && !!x.name, src:'n'};
   });
 }
-// Map links pasted from Apple Maps, Google Maps or OpenStreetMap: take the coordinates straight from the link.
+const validPlace = h => !!h && Number.isFinite(h.lat) && Number.isFinite(h.lon) && Math.abs(h.lat)<=90 && Math.abs(h.lon)<=180;
+function pairOf(value){
+  const s=String(value || '').trim().replace(/^loc:/i,'');
+  const m=s.match(/^([+-]?\d{1,2}(?:\.\d+)?)\s*[,; ]\s*([+-]?\d{1,3}(?:\.\d+)?)(?:\s*\(.*\))?$/)
+    || s.match(/^([+-]?\d{1,2},\d+)\s*[; ]\s*([+-]?\d{1,3},\d+)$/);
+  if(!m) return null;
+  const h={lat:Number(m[1].replace(',','.')),lon:Number(m[2].replace(',','.'))};
+  return validPlace(h) ? h : null;
+}
 function parseMapLink(text){
-  const t = text.trim();
-  if(!/^(https?:\/\/|maps\.|www\.)/i.test(t) && !/maps\.apple|google\.[a-z.]+\/maps|goo\.gl|openstreetmap/i.test(t)) return null;
-  let url; try{ url = new URL(/^https?:/i.test(t) ? t : 'https://' + t); }catch(e){ return null; }
-  if(/(^|\.)goo\.gl$/i.test(url.hostname)) return {short:true};
-  const P = url.searchParams, num = '(-?\\d{1,3}\\.\\d+)';
-  const pair = v => { const m = (v || '').match(new RegExp('^\\s*' + num + '\\s*,\\s*' + num)); return m ? {lat:+m[1], lon:+m[2]} : null; };
-  let c = pair(P.get('coordinate')) || pair(P.get('ll')) || pair(P.get('q')) || pair(P.get('destination')) || pair(P.get('query')) || pair(P.get('daddr')) || pair(P.get('sll'));
-  if(!c && P.get('mlat')) c = {lat:+P.get('mlat'), lon:+P.get('mlon')};
-  if(!c){ const m = url.href.match(new RegExp('@' + num + ',' + num)); if(m) c = {lat:+m[1], lon:+m[2]}; }
-  if(!c){ const m = url.href.match(new RegExp('!3d' + num + '!4d' + num)); if(m) c = {lat:+m[1], lon:+m[2]}; }
-  if(!c || Math.abs(c.lat) > 90 || Math.abs(c.lon) > 180) return {bad:true};
-  let name = P.get('name') || P.get('q') || '';
-  if(!name){ const m = url.pathname.match(/\/place\/([^/@]+)/); if(m) name = decodeURIComponent(m[1].replace(/\+/g, ' ')); }
-  if(!name || pair(name)) name = (P.get('address') || '').split(',')[0] || 'Paylaşılan konum';
-  return {name, sub:P.get('address') || 'Harita linkinden', lat:c.lat, lon:c.lon, kind:'Link'};
+  const raw=text.match(/(?:https?:\/\/|geo:|maps:\/\/|(?:www\.|maps\.)?(?:google\.com(?:\.tr)?|maps\.apple\.com|openstreetmap\.org)\/)[^\s<>]+/i);
+  if(!raw) return null;
+  let url;
+  try{url=new URL(/^[a-z]+:/i.test(raw[0]) ? raw[0] : 'https://'+raw[0]);}catch{return {bad:true};}
+  const P=url.searchParams, host=url.hostname;
+  if(/(^|\.)(goo\.gl|maps\.app|maps\.apple)$/i.test(host)) return {short:true,url:url.href};
+  let path;
+  try{path=decodeURIComponent(url.pathname.replace(/\+/g,' '));}catch{return {bad:true};}
+  const pins=[...path.matchAll(/!3d(-?[\d.]+)!4d(-?[\d.]+)/g)];
+  const pin=pins.at(-1), view=path.match(/@(-?[\d.]+),(-?[\d.]+)/);
+  const osm=url.hash.match(/map=\d+(?:\.\d+)?\/(-?[\d.]+)\/(-?[\d.]+)/);
+  const place=path.match(/\/place\/([^/@!]+)/)?.[1];
+  const directions=path.split('/dir/')[1]?.split('/').filter(x=>x && !/^(@|data=|!)/.test(x)).at(-1);
+  const label=P.get('destination') || P.get('daddr') || directions || P.get('query') || P.get('q') || place || P.get('address');
+  const ll=P.get('ll')?.split(',');
+  const yandex=/(^|\.)yandex\./i.test(host);
+  const pt=P.get('pt')?.split(',');
+  let c=pairOf(P.get('destination')) || pairOf(P.get('daddr')) || pairOf(P.get('coordinate')) ||
+    (pin && pairOf(pin[1]+','+pin[2])) || pairOf(directions) || pairOf(P.get('query')) || pairOf(P.get('q')) ||
+    pairOf(place) || pairOf(P.get('mlat')+','+P.get('mlon')) ||
+    (yandex && pt && pairOf(pt[1]+','+pt[0])) ||
+    (ll && pairOf(yandex ? ll[1]+','+ll[0] : P.get('ll'))) ||
+    (url.protocol==='geo:' && pairOf(path)) || (osm && pairOf(osm[1]+','+osm[2]));
+  if(!c && label && !/^[\d.,+\s-]+$/.test(label)) return {query:label};
+  if(!c && view && !label) c=pairOf(view[1]+','+view[2]);
+  if(!c) return {bad:true};
+  return {...c,name:P.get('name') || (label && !pairOf(label) ? label : 'Paylaşılan konum'),sub:P.get('address') || [c.lat,c.lon].join(', '),kind:'Konum'};
 }
-async function geocode(q){
-  const m = q.match(/^\s*(-?\d{1,2}(?:\.\d+)?)\s*[,; ]\s*(-?\d{1,3}(?:\.\d+)?)\s*$/);
-  if(m) return {list:[{name:'Koordinat', sub:q, lat:+m[1], lon:+m[2]}]};
-  const link = parseMapLink(q);
-  if(link){
-    if(link.short) return {list:[], hint:'Kısa Google linkleri açılamıyor. Apple Haritalar\'da yeri bulup Paylaş › Kopyala ile linki yapıştır ya da Google Haritalar\'da yere basılı tutup koordinatı kopyala.'};
-    if(link.bad) return {list:[], hint:'Bu linkte konum bilgisi bulunamadı.'};
-    return {list:[link]};
+const searchCache=new Map();
+let nextNominatim=0;
+async function geocode(q, submit=false){
+  const pair=pairOf(q);
+  if(pair) return {list:[{name:'Koordinat',sub:q,...pair}]};
+  if(/^[+-]?\d+[.,]\d+\s*[,; ]\s*[+-]?\d+[.,]\d+$/.test(q)) return {list:[],hint:'Koordinat aralıklarını kontrol et.'};
+  const link=parseMapLink(q);
+  if(link?.short && submit && link.url.startsWith('https://')){
+    try{
+      const resp=await fetchT(link.url,4000);
+      const expanded=resp.redirected && parseMapLink(resp.url);
+      if(validPlace(expanded))return {list:[expanded]};
+      if(expanded?.query)return geocode(expanded.query,false);
+    }catch{} // Cross-origin redirects may be unreadable in Safari.
   }
-  const [a, b] = await Promise.allSettled([searchPhoton(q), searchNominatim(q)]);
-  if(a.status === 'rejected' && b.status === 'rejected') return {list:null};
-  const all = [...(a.value || []), ...(b.value || [])];
-  all.forEach(h => h.score = scoreHit(h, q));
-  all.sort((x, y) => y.score - x.score);
-  const out = [];
-  all.forEach(h => {
-    const dup = out.find(o => hav(o, h) < 150 && (fold(o.name) === fold(h.name) || o.kind === h.kind));
-    if(dup){ if(!dup.kind && h.kind) dup.kind = h.kind; if(!dup.sub && h.sub) dup.sub = h.sub; return; }
-    out.push(h);
-  });
-  const toks = fold(q).split(' ').filter(Boolean);
-  const exact = out.some(h => toks.every(t => fold(h.name).includes(t)) || toks.filter(t => fold(h.name).includes(t)).length >= Math.max(1, toks.length - 1) && h.poi);
-  return {list:out.slice(0, 8), hint:exact ? null : 'Aradığın yer bu haritada kayıtlı olmayabilir. Apple Haritalar\'da bulup Paylaş › Kopyala ile linki buraya yapıştırabilirsin. Haritada noktaya dokunarak da hedef seçebilirsin.'};
+  if(link?.short) return {list:[],url:link.url,hint:'Kısa bağlantıyı aç. Açılan haritadan tam adresi veya koordinatları kopyalayıp buraya yapıştır.'};
+  if(link?.bad) return {list:[],hint:'Bağlantıda hedef okunamadı. Yer adını ya da enlem, boylam değerini gir.'};
+  if(link && !link.query) return {list:[link]};
+  q=(link?.query || q).replace(/\bmah\.?\s/gi,'Mahallesi ').replace(/\b(?:cd|cad)\.?\s/gi,'Caddesi ').replace(/\b(?:sk|sok)\.?\s/gi,'Sokak ').trim();
+  const key=fold(q), local=[...store.get('favs',[]),...store.get('recent',[])].filter(h=>validPlace(h)&&fold(h.name).includes(key)).map(h=>({...h,kind:'Kayıtlı'}));
+  if(!key) return {list:[]};
+  const jobs=[searchPhoton(q)];
+  if(submit){
+    if(searchCache.has(key)) jobs.push(Promise.resolve(searchCache.get(key)));
+    else if(Date.now()>=nextNominatim){
+      nextNominatim=Date.now()+1100;
+      jobs.push(searchNominatim(q).then(rows=>{if(searchCache.size>=50) searchCache.delete(searchCache.keys().next().value);searchCache.set(key,rows);return rows;}));
+    }
+  }
+  const replies=await Promise.allSettled(jobs);
+  const all=[...local,...replies.flatMap(r=>r.value || [])].filter(validPlace);
+  if(submit && freshFix(pos) && key.length>=3 && !all.some(h=>fold(h.name).includes(key))){
+    // Nearby named OSM businesses missing from the address indexes.
+    const words=key.split(' ').filter(w=>w.length>=3).slice(0,3);
+    const pattern=words.map(w=>w.replace(/[cgiosu]/g,c=>({c:'[cç]',g:'[gğ]',i:'[iıİI]',o:'[oö]',s:'[sş]',u:'[uü]'})[c])).join('.*');
+    if(pattern && pattern.length<120) try{
+      const center=pos;
+      const query='[out:json][timeout:5];nwr["name"~"'+pattern+'",i](around:20000,'+center.lat.toFixed(2)+','+center.lon.toFixed(2)+');out center 25;';
+      const res=await fetchT(OVERPASS[0]+'?data='+encodeURIComponent(query),5500);
+      if(res.ok)for(const e of (await res.json()).elements||[]){
+        const t=e.tags||{}, h={name:t.name,lat:e.lat??e.center?.lat,lon:e.lon??e.center?.lon,poi:true,
+          kind:PLACE_KIND[t.shop||t.amenity]||'Yer',sub:[t['addr:street'],t['addr:district'],t['addr:city']].filter(Boolean).join(', ')};
+        if(h.name && validPlace(h))all.push(h);
+      }
+    }catch{}
+  }
+  if(!all.length && replies.every(r=>r.status==='rejected')) return {list:null};
+  const tokens=key.split(' ');
+  for(const h of all) h.score=scoreHit(h,q)+tokens.filter(t=>fold(h.sub).includes(t)).length*12+(h.kind==='Kayıtlı'?20:0);
+  all.sort((a,b)=>b.score-a.score);
+  const out=[];
+  for(const h of all) if(!out.some(o=>fold(o.name)===fold(h.name)&&hav(o,h)<40)) out.push(h);
+  return {list:out.slice(0,16),hint:!submit && !local.length ? 'Daha fazla sonuç için Ara’ya bas.' : null};
 }
-async function runSearch(){
-  const q = qEl.value.trim();
-  const seq = ++searchSeq;
-  if(q.length < 3){ $('#results').hidden = true; return; }
-  const r = await geocode(q);
-  if(seq !== searchSeq) return;
-  renderResults(r.list, r.hint);
+async function runSearch(submit=false){
+  const q=qEl.value.trim(), seq=++searchSeq;
+  if(q.length<2 || document.body.dataset.ui!=='idle'){ $('#results').hidden=true; return; }
+  renderResults([], 'Aranıyor…');
+  const r=await geocode(q,submit);
+  if(seq!==searchSeq || q!==qEl.value.trim() || document.body.dataset.ui!=='idle') return;
+  renderResults(r.list,r.hint,$('#results'),null,r.url);
 }
-function renderResults(list, hint, ul = $('#results'), pick){
+function renderResults(list, hint, ul = $('#results'), pick, url){
   ul.innerHTML = '';
   if(hint){ const li = document.createElement('li'); li.className = 'r-hint'; li.textContent = hint; ul.append(li); }
+  if(url && /^https?:\/\//i.test(url)){
+    const a=mk('a','row','Haritada aç ↗'); a.href=url; a.target='_blank'; a.rel='noopener noreferrer';ul.append(a);
+  }
   if(!list || (!list.length && !hint)){
     const li = document.createElement('li'); li.className = 'r-empty';
     li.textContent = list ? 'Sonuç bulunamadı. Mahalle veya ilçe ekleyerek dene.' : 'Arama yapılamadı. İnternet bağlantını kontrol et.';
@@ -922,6 +1038,7 @@ function makeChip(label, iconSvg, cls, onTap, onLong){
 function renderChips(){
   const favs = store.get('favs', []), rec = store.get('recent', []);
   const box = $('#chips'); box.innerHTML = '';
+  box.append(makeChip('Motor noktaları',ICON.pin,'',openMotoPlaces,null));
   favs.forEach((f, i) => box.append(makeChip(f.name, ICON.star, 'fav', () => chooseDestination(f), () => {
     if(confirm(`"${f.name}" kayıtlı yerlerden silinsin mi?`)){ favs.splice(i, 1); store.set('favs', favs); renderChips(); }
   })));
@@ -962,10 +1079,10 @@ async function fetchRoutes(from, pts, alternates = 0){
   const primary = walk ? 'pedestrian' : vclass() === 'L1' ? 'motor_scooter' : 'motorcycle';
   try{ return await valhallaRoutes(from, pts, primary, alternates); }
   catch(e1){
-    if(walk) throw e1;
+    if(walk || vclass() === 'L1' || !settings.allowCarFallback || settings.avoidTolls || settings.avoidHighways || settings.routeStyle === 'curvy') throw e1;
     console.warn('valhalla ' + primary, e1);
-    try{ return await valhallaRoutes(from, pts, 'auto', alternates); }
-    catch(e2){ console.warn('valhalla auto', e2); return await osrmRoutes(from, pts, alternates); }
+    try{ return (await valhallaRoutes(from, pts, 'auto', alternates)).map(r => ({...r, fallback:true})); }
+    catch(e2){ console.warn('valhalla auto', e2); return (await osrmRoutes(from, pts, alternates)).map(r => ({...r, fallback:true})); }
   }
 }
 async function valhallaRoutes(from, pts, costing, alternates){
@@ -978,7 +1095,9 @@ async function valhallaRoutes(from, pts, costing, alternates){
   if(!r.ok) throw new Error('HTTP ' + r.status);
   const j = await r.json();
   const names = pts.filter((p, k) => !p.through || k === pts.length - 1).map(p => p.name);
-  return [j.trip, ...(j.alternates || []).map(a => a.trip)].filter(Boolean).map(t => parseValhallaTrip(t, names));
+  const trips = [j.trip, ...(j.alternates || []).map(a => a.trip)].filter(Boolean);
+  if(!trips.length) throw new Error('Rota yok');
+  return trips.map(t => parseValhallaTrip(t, names));
 }
 function stopMan(name, idx){
   return {type:4, stop:true, text:'Durak: ' + (name || 'ara durak'), alert:'durağa ulaşacaksınız',
@@ -1047,6 +1166,7 @@ function parseOsrm(rt, names, pts = []){
   return buildRoute(coords, mans, rt.duration, 'osrm');
 }
 function buildRoute(coords, mans, time, source){
+  if(!Array.isArray(coords) || coords.length < 2 || !coords.every(c => Number.isFinite(c[0]) && Number.isFinite(c[1])) || !Array.isArray(mans) || mans.length < 2 || !mans.every(m=>Number.isInteger(m.idx) && m.idx>=0 && m.idx<coords.length) || !Number.isFinite(time) || time < 0) throw new Error('Geçersiz rota');
   const cum = [0];
   for(let i = 1; i < coords.length; i++)
     cum.push(cum[i-1] + hav({lat:coords[i-1][1], lon:coords[i-1][0]}, {lat:coords[i][1], lon:coords[i][0]}));
@@ -1084,16 +1204,53 @@ function pointAt(R, d){
 
 /* ================= tolls (motorcycle, class 6) ================= */
 // Source: KGM 2026 tariff tables (1 July 2026 for bridges and BOT motorways; KGM-run motorways keep the 1 Jan 2026 tariff).
-const TOLL_TARIFF = 'Temmuz 2026';
+
 const FACILITIES = [
-  {id:'b15', name:'15 Temmuz Şehitler Köprüsü', re:/15 Temmuz|Boğaziçi Köprüsü/i, fee:25, eastOnly:true, approx:[29.0347, 41.0453], box:[41.035,29.015,41.055,29.050]},
-  {id:'fsm', name:'Fatih Sultan Mehmet Köprüsü', re:/Fatih Sultan Mehmet/i, fee:25, eastOnly:true, approx:[29.0614, 41.0911], box:[41.080,29.045,41.100,29.080]},
+  {id:'b15', name:'15 Temmuz Şehitler Köprüsü', re:/15 Temmuz|Boğaziçi Köprüsü/i, fee:25, approx:[29.0347, 41.0453], box:[41.035,29.015,41.055,29.050]},
+  {id:'fsm', name:'Fatih Sultan Mehmet Köprüsü', re:/Fatih Sultan Mehmet/i, fee:25, approx:[29.0614, 41.0911], box:[41.080,29.045,41.100,29.080]},
   {id:'yss', name:'Yavuz Sultan Selim Köprüsü', re:/Yavuz Sultan Selim/i, fee:75, approx:[29.1117, 41.2019], box:[41.190,29.090,41.215,29.135]},
   {id:'ogz', name:'Osmangazi Köprüsü', re:/Osmangazi/i, fee:800, approx:[29.5157, 40.7552], box:[40.725,29.490,40.785,29.545]},
   {id:'c15', name:'1915 Çanakkale Köprüsü', re:/1915|Çanakkale Köprüsü/i, fee:295, approx:[26.6328, 40.3383], box:[40.300,26.580,40.380,26.700]},
   {id:'avr', name:'Avrasya Tüneli', re:/Avrasya/i, fee:257.40, night:128.70, approx:[28.9950, 41.0000], box:[40.975,28.940,41.015,29.060]}
 ];
-const feeOf = F => { const v = settings.fees && settings.fees[F.id]; return typeof v === 'number' && v >= 0 ? v : F.fee; };
+const tariffURL='https://raw.githubusercontent.com/Lurtzz34/motonav/moto-tarifeler/moto-tarife.json';
+const validAmount=n=>Number.isFinite(n) && n>0 && n<100000;
+function validTariff(t){
+  return t?.vehicleClass===6 && /^\d{4}-\d{2}-\d{2}$/.test(t.date) &&
+    Number.isFinite(Date.parse(t.date)) && t.date>= '2026-12-23' && Date.parse(t.date)<=Date.now()+10800000 &&
+    ['b15','fsm','ogz','c15','yss','avr','avrNight'].every(k=>validAmount(t.fees?.[k])) &&
+    t.fees.avrNight<=t.fees.avr && Array.isArray(t.estimated) &&
+    Object.entries(t.roads||{}).every(([k,v])=>Object.hasOwn(NETWORKS,k) && validAmount(v?.rate) &&
+      (v.max==null||validAmount(v.max)) && (v.min==null||validAmount(v.min)));
+}
+let tariff=null, tariffBusy=false, tariffAttempt=0;
+function tariffStatus(){
+  const date=tariff?.date || '2026-12-23';
+  return '6. sınıf · Tarife dosyası '+date.split('-').reverse().join('.')+
+    (Date.now()-Date.parse(date)>31*86400000?' · Güncelliğini kontrol et':'')+
+    (Object.keys(settings.fees||{}).length?' · Elle girilen ücretler öncelikli':'');
+}
+function recalcCosts(){
+  if(!route || !dest || dest.walk || (!navigating && $('#p-go').disabled)) return;
+  routes.forEach(r=>r.tolls=estimateTolls(r));
+  if(!navigating){renderTollRow();renderBikeSummary();renderAlternatives();}
+  if(!$('#sheet2').hidden && $('#s-title').textContent==='Geçiş ücretleri') showTollSheet(route);
+}
+async function refreshTariff(force=false){
+  if(tariffBusy || (!force && Date.now()-tariffAttempt<3600000)) return;
+  tariffBusy=true; tariffAttempt=Date.now();
+  try{
+    const res=await fetchT(tariffURL+'?h='+Math.floor(Date.now()/3600000),8000);
+    if(!res.ok) throw Error();
+    const t=await res.json();
+    if(!validTariff(t) || (tariff && t.date<tariff.date)) throw Error();
+    tariff=t; store.set('motoTariff',t); recalcCosts();
+    if(force){if($('#s-title').textContent==='Ayarlar') openSettings();toast('Tarife dosyası alındı · '+t.date);}
+  }catch{tariffAttempt=Date.now()-3300000;if(force)toast('Tarife alınamadı. Kayıtlı tutarlar kullanılıyor.');}
+  finally{tariffBusy=false;}
+}
+const baseFee=F=>tariff?.fees[F.id]??F.fee;
+const feeOf=F=>{const n=settings.fees?.[F.id];return Number.isFinite(n)&&n>=0?n:baseFee(F);};
 // A line laid on the water at each bridge (İzmit Bay, Dardanelles). A route that crosses it by land is on the bridge.
 // Works from the route shape alone, so it does not depend on how the bridge is tagged in the map data.
 const WATER_LINES = {
@@ -1142,7 +1299,7 @@ function bosphorusCrossings(R){
     }
   }
   const res = [];
-  raw.forEach(x => { const p = res[res.length-1]; if(p && x.along - p.along < 3000 && p.east !== x.east){ res.pop(); return; } res.push(x); });
+  raw.forEach(x => { const p = res[res.length-1]; if(p && x.along-p.along<80 && bosId(p.lat)===bosId(x.lat)) return; res.push(x); });
   return res;
 }
 // TL per km for class 6, capped at the full-length fare. Distance-based, so the result is an estimate.
@@ -1221,15 +1378,23 @@ function matchFacility(R, F, crossings){
 function estimateTolls(R){
   const items = [], spans = [], crossings = bosphorusCrossings(R);
   FACILITIES.forEach(F => {
-    const m = matchFacility(R, F, crossings); if(!m) return;
-    spans.push(m);
-    let fee = feeOf(F), note = '';
-    if(F.eastOnly && !m.east){ fee = 0; note = 'Asya → Avrupa yönü ücretsiz'; }
-    if(F.night){
-      const t = new Date(Date.now() + R.time * (m.from / Math.max(1, R.total)) * 1000);
-      if(t.getHours() < 5){ fee = Math.round(feeOf(F) * F.night / F.fee * 100)/100; note = 'Gece tarifesi (00:00–04:59)'; }
+    const passages=crossings.filter(x=>bosId(x.lat)===F.id).map(x=>({from:Math.max(0,x.along-300),to:Math.min(R.total,x.along+300)}));
+    if(!passages.length){const match=matchFacility(R,F,crossings);if(match)passages.push(match);}
+    for(const m of passages){
+      spans.push(m);
+      let fee=feeOf(F), note='';
+      const manual=Number.isFinite(settings.fees?.[F.id]);
+      if(F.night){
+        const at=Date.now()+R.time*Math.max(0,m.from-(R===route && navigating ? navState?.along||0 : 0))/Math.max(1,R.total)*1000;
+        if(new Date(at+10800000).getUTCHours()<5){
+          fee=manual?Math.round(fee*50)/100:tariff?.fees.avrNight??F.night;
+          note='Gece · Türkiye saati 00.00–04.59';
+        }else note='Gündüz';
+      }
+      const estimate=!manual && (tariff?.estimated||['ogz','yss']).includes(F.id);
+      note=[note,manual?'Elle girildi':estimate?'Teyit bekleyen tutar':''].filter(Boolean).join(' · ');
+      items.push({kind:'fac',name:F.name,fee,note,estimate,from:m.from,to:m.to});
     }
-    items.push({kind:'fac', name:F.name, fee, note, from:m.from, to:m.to});
   });
   // motorway kilometres per network, excluding bridge/tunnel stretches
   const nets = {};
@@ -1241,7 +1406,7 @@ function estimateTolls(R){
     nets[key] = (nets[key] || 0) + len;
   });
   Object.entries(nets).forEach(([key, m]) => {
-    const N = NETWORKS[key], km = m/1000;
+    const N = {...NETWORKS[key],...tariff?.roads?.[key]}, km = m/1000;
     if(!N.rate || km < 0.5) return;
     let fee = Math.max(N.min || 0, km * N.rate);
     if(N.max) fee = Math.min(fee, N.max);
@@ -1270,10 +1435,10 @@ function renderTollRow(){
   if(!route || !route.tolls){ el.hidden = true; return; }
   const T = route.tolls; el.hidden = false; el.innerHTML = '';
   const sw = mk('i', 'toll-sw');
-  if(!T.items.length && T.tollKm < 0.5){ el.classList.add('free'); el.append(sw, mk('span', null, 'Ücretli yol yok')); el.onclick = null; return; }
+  if(!T.items.length && T.tollKm < 0.5){ el.classList.add('free'); el.append(sw, mk('span', null, 'Ücretli geçiş tespit edilmedi')); el.onclick = null; return; }
   el.classList.remove('free');
-  const t = mk('span', null, 'Ücretli yol' + (T.tollKm >= 0.5 ? ' · ' + fmtDist(T.tollKm*1000) : ''));
-  el.append(sw, t, mk('b', null, (T.estimate ? '≈ ' : '') + fmtTL(T.total)), mk('em', null, 'Ayrıntı ›'));
+  const t = mk('span', null, 'Motor · 6. sınıf' + (T.tollKm >= 0.5 ? ' · ' + fmtDist(T.tollKm*1000) : ''));
+  el.append(sw, t, mk('b', null, T.items.length ? (T.estimate ? '≈ ' : '') + fmtTL(T.total) : 'Belirsiz'), mk('em', null, 'Ayrıntı ›'));
   el.onclick = () => showTollSheet(route);
 }
 function showTollSheet(R){
@@ -1286,9 +1451,12 @@ function showTollSheet(R){
     row.append(m, mk('b', 'fee', (it.estimate ? '≈ ' : '') + fmtTL(it.fee))); b.append(row);
   });
   if(!T.items.length) b.append(mk('p', 's-msg', 'Bu rotada ücretli kesim var ama motosiklet ücreti hesaplanamadı.'));
-  const tot = mk('div', 'row total'); tot.append(mk('div', 'r-main r-t', 'Toplam'), mk('b', 'fee', (T.estimate ? '≈ ' : '') + fmtTL(T.total)));
+  const tot = mk('div', 'row total'); tot.append(mk('div', 'r-main r-t', 'Toplam'), mk('b', 'fee', T.items.length ? (T.estimate ? '≈ ' : '') + fmtTL(T.total) : 'Belirsiz'));
   b.append(tot);
-  b.append(mk('p', 's-msg', `${TOLL_TARIFF} tarifesi (KGM); Osmangazi gişede görülen güncel tutarla. Köprü ve tünel ücretleri sabittir, Ayarlar › Geçiş ücretleri'nden değiştirebilirsin. Otoyollarda ücret giriş ve çıkış gişesine göre değiştiği için kilometre üzerinden tahmin edilir. Geçişler HGS ile yapılır. 15 Temmuz ve FSM köprüleri yalnızca Avrupa → Asya yönünde ücretlidir; Avrasya Tüneli gece 00:00–04:59 arası yarı fiyattır.`));
+  b.append(mk('p','s-msg',tariffStatus()+'. FSM ve 15 Temmuz iki yönlü ücretlidir. Otoyol tutarları kilometre üzerinden tahmin edilir. Gişe ve güzergâha göre değişebilir.'));
+  for(const [name,url] of [['KGM tarifeleri','https://www.kgm.gov.tr/Sayfalar/KGM/SiteTr/Otoyollar/UcretlerYeni.aspx'],['Avrasya Tüneli','https://www.avrasyatuneli.com/']]){
+    const a=mk('a','row',name+' ↗');a.target='_blank';a.rel='noopener noreferrer';a.href=url;b.append(a);
+  }
 }
 
 /* ================= preview ================= */
@@ -1299,6 +1467,9 @@ function setUI(s){
 }
 const mk = (tag, cls, text) => { const e = document.createElement(tag); if(cls) e.className = cls; if(text != null) e.textContent = text; return e; };
 async function chooseDestination(d, opts = {}){
+  searchSeq++; doSearch.cancel(); $('#results').hidden=true;
+  if(!validPlace(d)){toast('Konum geçersiz. Adresi yeniden ara.');return;}
+  $('#p-retry').hidden = true;
   dest = d; stops = (opts.stops || []).slice(); routes = []; selRoute = 0; route = null;
   via = opts.via || []; gpxShown = opts.gpx || null;
   closeSheet(); renderStops(); drawRoute();
@@ -1308,20 +1479,29 @@ async function chooseDestination(d, opts = {}){
   if(destMarker) destMarker.remove();
   destMarker = new maplibregl.Marker({color:'#e5484d'}).setLngLat([d.lon, d.lat]).addTo(map);
   if(!via.length && !opts.resume && !d.walk) pushRecent(d);
-  setSum('Konum bekleniyor…', true);
+  map.easeTo({center:[d.lon,d.lat],zoom:15,bearing:0,pitch:0,padding:{top:0,bottom:Math.min(innerHeight*0.55,$('#preview').getBoundingClientRect().height),left:0,right:0},duration:450});
+  setSum('Hedef haritada · Başlangıç konumu bekleniyor…', true);
+  $('#p-alts').hidden=true; $('#p-cams').hidden=true;
+  const initial=++routeReq;
   const from = await waitPos();
-  if(dest !== d) return;
-  if(!from){ setSum('Konumun bulunamadı. Konum iznini kontrol et ve tekrar dene.', true); return; }
+  if(dest !== d || initial!==routeReq) return;
+  if(!from){ setSum('Konumun bulunamadı. Konum iznini kontrol et ve tekrar dene.', true); $('#p-retry').hidden = false; return; }
   computePreview();
 }
-function setSum(text, msg){ const s = $('#p-sum'); s.classList.toggle('msg', !!msg); s.textContent = text; if(msg) $('#p-toll').hidden = true; }
+function setSum(text, msg){ const s = $('#p-sum'); s.classList.toggle('msg', !!msg); s.textContent = text; if(msg){ $('#p-toll').hidden=true; $('#p-bike').hidden=true; } }
 async function computePreview(){
+  if(!dest || navigating) return;
   const d = dest, seq = ++routeReq;
+  $('#p-retry').hidden = true;
   setSum('Rota hesaplanıyor…', true);
   $('#p-alts').hidden = true;
   $('#p-go').disabled = $('#p-demo').disabled = true;
   try{
-    const rs = await fetchRoutes(pos, routePoints(d), stops.length || via.length ? 0 : 2);
+    const from = await waitPos();
+    if(seq !== routeReq || dest !== d) return;
+    if(!from) throw new Error('Konum yok');
+    const rs = await fetchRoutes(from, routePoints(d), stops.length || via.length ? 0 : 2);
+    if(!rs.length) throw new Error('Rota yok');
     if(seq !== routeReq || dest !== d) return;
     rs.forEach(r => r.tolls = d.walk ? null : estimateTolls(r));
     routes = rs; selectRoute(0);
@@ -1335,28 +1515,42 @@ async function computePreview(){
       });
     }
   }catch(e){
-    if(seq === routeReq) setSum('Rota bulunamadı. İnternet bağlantını kontrol edip tekrar dene.', true);
+    if(seq === routeReq && dest === d){ setSum('Rota alınamadı. Konum ve internet bağlantını kontrol et.', true); $('#p-retry').hidden = false; }
   }
 }
+$('#p-retry').onclick = () => { if(dest && !navigating) computePreview(); };
 function selectRoute(i){
-  if(!routes[i]) return;
+  if(!routes[i] || navigating) return;
   selRoute = i; route = routes[i]; drawRoute();
   const s = $('#p-sum'); s.classList.remove('msg'); s.innerHTML = '';
   s.append(mk('span', null, fmtDist(route.total)), mk('span', null, fmtTime(route.time)),
     mk('small', null, 'Varış ' + clock(new Date(Date.now() + route.time*1000))));
+  if(route.fallback) s.append(mk('small', 'route-note', 'Yedek araç rotası · motosiklet kısıtlarını kontrol et'));
+  renderAlternatives();renderTollRow();renderBikeSummary();
+  if(!dest || !dest.walk) loadCameras(route); else { cams = []; refreshCamMarkers(); renderCamInfo(); }
+}
+function renderAlternatives(){
   const box = $('#p-alts'); box.innerHTML = '';
   if(routes.length > 1){
     routes.forEach((r, k) => {
       const b = mk('button', 'alt'); b.setAttribute('aria-pressed', k === selRoute);
-      const fee = r.tolls ? (r.tolls.total > 0 ? ' · ≈ ' + fmtTL(r.tolls.total) : ' · ücretsiz') : '';
+      const fee = r.tolls ? (r.tolls.total > 0 ? ' · ≈ ' + fmtTL(r.tolls.total) : ' · ücret tespit edilmedi') : '';
       b.append(mk('b', null, fmtTime(r.time)), mk('span', null, fmtDist(r.total) + fee));
       b.onclick = () => selectRoute(k);
       box.append(b);
     });
   }
   box.hidden = routes.length < 2;
-  renderTollRow();
-  if(!dest || !dest.walk) loadCameras(route); else { cams = []; refreshCamMarkers(); renderCamInfo(); }
+
+}
+function renderBikeSummary(){
+  const el=$('#p-bike');el.hidden=!route || !!dest?.walk;
+  if(el.hidden) return;
+  const F=fuelCfg(), km=route.total/1000, liters=km*(realConsumption(F)||F.cons)/100, info=fuelInfo();
+  const low=info && km+F.reserveKm>info.range;
+  el.classList.toggle('low',!!low);
+  const cost=F.price ? ' · Yakıt ≈ '+fmtTL(liters*F.price) : '';
+  el.textContent=(vclass()==='L1'?'Motorlu bisiklet':'Motosiklet')+' · ≈ '+fmtNum(liters)+' L'+cost+(low?' · Yakıt molası planla':'');
 }
 function fitRoute(){
   if(!route) return;
@@ -1402,20 +1596,47 @@ function clearTrip(){
 
 /* ================= list sheet ================= */
 function openSheet(eyebrow, title){
+  fuelSeq++; searchSeq++; doSearch.cancel();
   $('#s-eyebrow').textContent = eyebrow; $('#s-title').textContent = title;
   $('#s-body').innerHTML = ''; $('#s-body').scrollTop = 0; $('#sheet2').hidden = false;
   $('#results').hidden = true; qEl.blur();
 }
-function closeSheet(){ $('#sheet2').hidden = true; clearTrack(); }
+function closeSheet(){ fuelSeq++; $('#sheet2').hidden = true; clearTrack(); }
 function sMsg(t){ const b = $('#s-body'); b.innerHTML = ''; b.append(mk('p', 's-msg', t)); }
 $('#s-close').onclick = closeSheet;
 
 /* ================= fuel stations ================= */
+function openMotoPlaces(){
+  openSheet('Motosiklet','Yakındaki motor noktaları');
+  const b=$('#s-body');
+  for(const [name,tag] of [['Motosiklet parkı','["amenity"="motorcycle_parking"]'],['Motosiklet servisi','["shop"="motorcycle_repair"]'],['Motor mağazası','["shop"="motorcycle"]'],['Lastikçi','["shop"="tyres"]'],['Dinlenme alanı','["highway"~"^(rest_area|services)$"]']]){
+    const btn=mk('button','row',name);b.append(btn);
+    btn.onclick=async()=>{
+      openSheet('Motosiklet',name);
+      const id=fuelSeq; sMsg('Yakınında aranıyor…');
+      const p=await waitPos();
+      if(id!==fuelSeq)return;
+      if(!p){sMsg('Konum alınamadı. Konum iznini kontrol et.');return;}
+      try{
+        const j=await overpass('[out:json][timeout:15];nwr'+tag+'(around:15000,'+p.lat+','+p.lon+');out center 80;',16000);
+        if(id!==fuelSeq)return;
+        const places=(j.elements||[]).map(e=>({lat:e.lat??e.center?.lat,lon:e.lon??e.center?.lon,name:e.tags?.name||name})).filter(validPlace).sort((a,b)=>hav(p,a)-hav(p,b));
+        if(!places.length){sMsg('15 km içinde kayıtlı nokta bulunamadı.');return;}
+        b.innerHTML='';
+        for(const h of places.slice(0,20)){
+          const row=mk('button','row'), main=mk('div','r-main');
+          main.append(mk('div','r-t',h.name),mk('div','r-s',fmtDist(hav(p,h))+' · kuş uçuşu'));
+          row.append(main,mk('span','act',dest?'Durak ekle':'Git'));row.onclick=()=>dest?addStop(h):chooseDestination(h);b.append(row);
+        }
+      }catch{if(id===fuelSeq)sMsg('Noktalar alınamadı. İnternet bağlantını kontrol et.');}
+    };
+  }
+}
 let fuelSeq = 0;
 $('#btn-fuel').onclick = openFuel;
 async function openFuel(){
-  const seq = ++fuelSeq;
   openSheet('Akaryakıt', navigating ? 'Rota üzerindeki benzinlikler' : 'Yakındaki benzinlikler');
+  const seq = fuelSeq;
   sMsg('Aranıyor…');
   const p = await waitPos();
   if(seq !== fuelSeq) return;
@@ -1444,7 +1665,7 @@ function renderFuel(list){
   const head = mk('button', 'row fuel-head'), hm = mk('div', 'r-main');
   hm.append(mk('div', 'r-t', fi ? `Menzil ${Math.round(fi.range)} km · depo %${Math.round(fi.pct*100)}` : 'Depo bilgisi yok'), mk('div', 'r-s', 'Yakıt aldım / depo ayarları ›'));
   head.append(hm); head.onclick = openFuelStatus; b.append(head);
-  if(!list.length){ sMsg('Yakında benzinlik bulunamadı.'); return; }
+  if(!list.length){ b.append(mk('p','s-msg','Yakında benzinlik bulunamadı.')); return; }
   const ui = document.body.dataset.ui;
   list.forEach(s => {
     const row = mk('div', 'row'), m = mk('div', 'r-main');
@@ -1461,7 +1682,10 @@ function pickFuel(s){
   closeSheet();
   if(navigating){
     stops.unshift(st); renderStops();
-    if(pos) reroute(pos, 'Durak eklendi. Rota yeniden hesaplanıyor');
+    saveActiveNav();
+    navState.retryRequired=true;
+    if(freshFix(pos) && accurateFix(pos,35)) reroute(pos, 'Durak eklendi. Rota yeniden hesaplanıyor');
+    else { navState.lastReroute=0; toast('Durak eklendi. Güncel konum bekleniyor.'); }
   } else if(document.body.dataset.ui === 'preview' && dest){
     stops.push(st); renderStops(); computePreview();
   } else chooseDestination(st);
@@ -1471,84 +1695,92 @@ function pickFuel(s){
 function recStart(){ rec = {start:Date.now(), dest:dest ? dest.name : '', pts:[], dist:0, max:0, moving:0, lastT:null}; }
 function recPoint(f){
   if(!rec) return;
-  if(rec.lastT && f.speed > 1.5) rec.moving += Math.min(10, (f.t - rec.lastT)/1000);
+  const dt = rec.lastT == null ? 0 : (f.t - rec.lastT)/1000;
+  if(dt < 0 || (dt === 0 && rec.lastT != null)) return;
   rec.lastT = f.t;
-  if((f.acc || 0) > 35) return;
-  if(!f.speedEst && (f.acc || 0) <= 25){
+  if(!accurateFix(f) || f.discontinuity || dt > 30){
+    rec.sp = []; rec.break = true;
+    if(!accurateFix(f)) return;
+  }
+  if(dt > 0 && dt <= 10 && !rec.break && f.speedKnown && f.speed > 1.5) rec.moving += dt;
+  if(!f.speedEst && f.speedKnown && validSpeed(f.speed) && accurateFix(f, 25) && !rec.break && dt <= 5){
     rec.sp = (rec.sp || []).concat(f.speed).slice(-3);
     if(rec.sp.length === 3) rec.max = Math.max(rec.max, Math.min(...rec.sp)*3.6);
-  }
+  }else rec.sp = [];
   const last = rec.pts[rec.pts.length-1];
-  const pt = [+f.lon.toFixed(6), +f.lat.toFixed(6), Math.round(f.t/1000)];
-  if(!last){ rec.pts.push(pt); return; }
-  const d = hav({lat:last[1], lon:last[0]}, f);
-  const dt = Math.max(1, pt[2] - last[2]);
-  if(d >= 20 && d/dt <= MAX_MS){ rec.dist += d; rec.pts.push(pt); }
+  const pt = [+f.lon.toFixed(6), +f.lat.toFixed(6), f.t/1000];
+  if(!last || rec.break){
+    if(last) pt.push(true); // segment break: don't join two unrelated fixes
+    rec.pts.push(pt); rec.break = false; return;
+  }
+  const d = hav({lat:last[1], lon:last[0]}, f), elapsed = f.t/1000 - last[2];
+  if(elapsed <= 0 || pt[2] <= last[2]) return;
+  if(d >= 20 && d/elapsed <= MAX_MS && f.speedKnown && f.speed>1){ rec.dist += d; rec.pts.push(pt); }
+  else if(d >= 20 && d/elapsed > MAX_MS){ pt.push(true); rec.pts.push(pt); rec.sp = []; }
 }
-// Distance and top speed rebuilt from the saved track, skipping impossible jumps.
+const validTrackPoint = p => Array.isArray(p) && Number.isFinite(p[0]) && Math.abs(p[0]) <= 180 && Number.isFinite(p[1]) && Math.abs(p[1]) <= 90 && Number.isFinite(p[2]);
+function trackSegment(a, b){
+  if(!validTrackPoint(a) || !validTrackPoint(b) || b[3] === true) return null;
+  const dt = b[2]-a[2], d = hav({lat:a[1],lon:a[0]}, {lat:b[1],lon:b[0]});
+  if(dt <= 0 || d/dt > MAX_MS) return null;
+  return {d, dt};
+}
 function ptsDist(pts){
   let d = 0;
-  for(let i = 1; i < pts.length; i++){
-    const s = hav({lat:pts[i-1][1], lon:pts[i-1][0]}, {lat:pts[i][1], lon:pts[i][0]});
-    if(s / Math.max(1, pts[i][2] - pts[i-1][2]) <= MAX_MS) d += s;
-  }
+  for(let i = 1; i < pts.length; i++){ const seg = trackSegment(pts[i-1], pts[i]); if(seg) d += seg.d; }
   return d;
 }
 function ptsMax(pts){
-  // fastest stretch lasting at least 10 s
-  let best = 0, j = 0, acc = 0;
-  const seg = [0];
+  // Fastest continuous measured interval of at least 10 seconds; never bridge gaps.
+  let best = 0, q = [], d = 0, dt = 0;
   for(let i = 1; i < pts.length; i++){
-    const s = hav({lat:pts[i-1][1], lon:pts[i-1][0]}, {lat:pts[i][1], lon:pts[i][0]});
-    seg.push(s / Math.max(1, pts[i][2] - pts[i-1][2]) <= MAX_MS ? s : 0);
+    const seg = trackSegment(pts[i-1], pts[i]);
+    if(!seg || seg.dt > 30){ q = []; d = 0; dt = 0; continue; }
+    q.push(seg); d += seg.d; dt += seg.dt;
+    while(q.length > 1 && dt - q[0].dt >= 10){ const x = q.shift(); dt -= x.dt; d -= x.d; }
+    if(dt >= 10) best = Math.max(best, d/dt);
   }
-  for(let i = 0; i < pts.length; i++){
-    if(i > 0) acc -= seg[i];
-    if(j < i){ j = i; acc = 0; }
-    while(j < pts.length - 1 && pts[j][2] - pts[i][2] < 10){ j++; acc += seg[j]; }
-    const dt = pts[j][2] - pts[i][2];
-    if(dt >= 10) best = Math.max(best, acc/dt);
-  }
-  return Math.min(best, MAX_MS) * 3.6;
+  return best > 0 && validSpeed(best) ? best * 3.6 : 0;
 }
-const validMax = v => typeof v === 'number' && v > 0 && v <= MAX_MS*3.6;
+const validMax = v => Number.isFinite(v) && v > 0 && v <= MAX_KMH;
+function repairedMax(t){
+  if(validMax(t.max)) return t.max;
+  const m = Array.isArray(t.pts) ? ptsMax(t.pts) : 0;
+  return validMax(m) ? Math.round(m) : null;
+}
 function repairRides(){
-  if(store.get('repair180', false)) return;
-  const trips = store.get('trips', []), fixed = {};
-  let odoDelta = 0;
+  // Re-run on startup: an imported older backup may contain newly broken records.
+  // Keep valid readings; do not invent a speed for rides without a reliable track.
+  const trips = store.get('trips', []), fixed = new Map();
+  if(!Array.isArray(trips)) return;
+  let changed = false;
   trips.forEach(t => {
-    if(!t.pts || t.pts.length < 2) return;
-    const d = ptsDist(t.pts), m = ptsMax(t.pts);
-    if(!validMax(t.max) || t.max > m*1.5 + 15) t.max = Math.round(m);
-    if(t.dist - d > 200){
-      const k = d / t.dist;
-      odoDelta += (t.dist - d)/1000; t.dist = Math.round(d);
-      if(t.fuelL) t.fuelL = Math.round(t.fuelL*k*100)/100;
-      if(t.cost) t.cost = Math.round(t.cost*k*100)/100;
-    }
-    fixed[t.id] = t;
+    if(!t) return;
+    const max = repairedMax(t);
+    if(t.max !== max){ t.max = max; changed = true; }
+    fixed.set(t.id, max);
   });
-  store.set('trips', trips);
-  store.set('tripStats', tripStats().map(x => {
-    const t = fixed[x.id];
-    if(t) return Object.assign(x, {max:t.max, dist:t.dist, fuelL:t.fuelL ?? x.fuelL, cost:t.cost ?? x.cost});
-    if(!validMax(x.max)) x.max = null;
-    return x;
-  }));
-  if(odoDelta > 0){ const o = odoCfg(); o.km = Math.max(0, Math.round((o.km - odoDelta)*100)/100); store.set('odo', o); }
-  store.set('repair180', true);
+  if(changed) store.set('trips', trips);
+  const stats = tripStats();
+  let statsChanged = false;
+  for(const x of stats){
+    const max = fixed.has(x.id) && validMax(fixed.get(x.id)) ? fixed.get(x.id) : repairedMax(x);
+    if(x.max !== max){ x.max = max; statsChanged = true; }
+  }
+  if(statsChanged) store.set('tripStats', stats);
 }
+
 function recSave(recovered){
   const r = rec;
   if(!r){ store.set('recLive', null); return; }
-  const dist = r.dist;
+  const dist = recovered && Array.isArray(r.pts) ? Math.min(Number.isFinite(r.dist) ? r.dist : 0, ptsDist(r.pts)) : r.dist;
   rec = null; store.set('recLive', null);
-  if(dist < 300) return;
+  if(!Number.isFinite(dist) || dist < 300) return;
   const F = fuelCfg(), cons = realConsumption(F) || F.cons;
   const end = recovered && r.pts.length ? r.pts[r.pts.length - 1][2]*1000 : Date.now();
   const fuelL = Math.round(dist/1000*cons/100*100)/100;
-  const top = validMax(r.max) ? r.max : ptsMax(r.pts);
-  const t = {id:r.start, start:r.start, end, dest:r.dest, dist:Math.round(dist), max:Math.round(top), moving:Math.round(r.moving), pts:r.pts,
+  const top = repairedMax(r);
+  const t = {id:r.start, start:r.start, end, dest:r.dest, dist:Math.round(dist), max:top == null ? null : Math.round(top), moving:Math.round(Math.max(0, Math.min(Number.isFinite(r.moving) ? r.moving : 0, (end-r.start)/1000))), pts:r.pts,
     fuelL, cost:F.price ? Math.round(fuelL*F.price*100)/100 : null};
   const trips = [t, ...store.get('trips', [])].slice(0, 25);
   while(trips.length && !store.set('trips', trips)) trips.pop();
@@ -1556,7 +1788,7 @@ function recSave(recovered){
   stats.unshift({id:t.id, start:t.start, end:t.end, dist:t.dist, max:t.max, moving:t.moving, fuelL, cost:t.cost});
   store.set('tripStats', stats.slice(0, 3000));
   addOdo(dist/1000);
-  setTimeout(() => toast(recovered ? `Yarım kalan sürüş kurtarıldı: ${fmtDist(t.dist)}` : `Sürüş kaydedildi: ${fmtDist(t.dist)}, en yüksek ${t.max} km/sa`, 5000), 1600);
+  setTimeout(() => toast(recovered ? `Yarım kalan sürüş kurtarıldı: ${fmtDist(t.dist)}` : `Sürüş kaydedildi: ${fmtDist(t.dist)}, en yüksek ${validMax(t.max) ? t.max + ' km/sa' : 'ölçülemedi'}`, 5000), 1600);
   setTimeout(maintReminder, 7000);
   return t;
 }
@@ -1577,13 +1809,13 @@ function openTrips(){
 function showTrip(t){
   openSheet(fmtDate(t.start), t.dest || 'Sürüş');
   const b = $('#s-body'), st = mk('div', 'stats');
-  const avg = t.moving > 0 ? t.dist / t.moving * 3.6 : 0;
+  const avg = rideAverage(t.dist, t.moving);
   const F = fuelCfg(), fuelL = t.fuelL ?? t.dist/1000*(realConsumption(F) || F.cons)/100;
   const cost = t.cost ?? (F.price ? fuelL*F.price : null);
   const overall = (t.end - t.start) > 0 ? t.dist/((t.end - t.start)/1000)*3.6 : 0;
   [[fmtDist(t.dist), '', 'Mesafe'], [fmtTime((t.end - t.start)/1000), '', 'Toplam süre'],
-   [Math.round(avg), 'km/sa', 'Ortalama hız (hareket)'], [validMax(t.max) ? Math.round(t.max) : '—', validMax(t.max) ? 'km/sa' : '', 'En yüksek hız'],
-   [fmtTime(t.moving || 0), '', 'Hareket süresi'], [Math.round(overall), 'km/sa', 'Ortalama hız (genel)'],
+   [avg, avg === '—' ? '' : 'km/sa', 'Ortalama hız (hareket)'], [validMax(t.max) ? Math.round(t.max) : '—', validMax(t.max) ? 'km/sa' : '', 'En yüksek hız'],
+   [fmtTime(t.moving || 0), '', 'Hareket süresi'], [rideAverage(t.dist, (t.end-t.start)/1000), '', 'Ortalama hız (genel, km/sa)'],
    [fmtNum(fuelL), 'L', 'Tahmini yakıt'], [cost ? fmtTL(cost) : '—', '', 'Tahmini yakıt gideri']]
     .forEach(([v, u, l]) => { const s = mk('div', 'stat'), n = mk('b', null, v); if(u) n.append(mk('small', null, ' ' + u)); s.append(n, mk('span', null, l)); st.append(s); });
   const acts = mk('div', 's-actions');
@@ -1600,7 +1832,7 @@ function showTrip(t){
 }
 async function exportGpx(t){
   const esc = s => String(s).replace(/[<&>"]/g, c => ({'<':'&lt;', '&':'&amp;', '>':'&gt;', '"':'&quot;'}[c]));
-  const pts = t.pts.map(p => `<trkpt lat="${p[1]}" lon="${p[0]}"><time>${new Date(p[2]*1000).toISOString()}</time></trkpt>`).join('\n');
+  const pts = t.pts.filter(validTrackPoint).map((p,i) => (p[3] && i ? '</trkseg><trkseg>\n' : '') + `<trkpt lat="${p[1]}" lon="${p[0]}"><time>${new Date(p[2]*1000).toISOString()}</time></trkpt>`).join('\n');
   const gpx = `<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="MotoNav" xmlns="http://www.topografix.com/GPX/1/1">\n<trk><name>${esc(t.dest || 'Sürüş')}</name><trkseg>\n${pts}\n</trkseg></trk>\n</gpx>\n`;
   const name = 'motonav-' + new Date(t.start).toISOString().slice(0, 16).replace(/[:T]/g, '-') + '.gpx';
   const file = new File([gpx], name, {type:'application/gpx+xml'});
@@ -1899,16 +2131,19 @@ function openSettings(){
   settingChoice(b, 'Sürüş görünümü', null, [['follow3d', '3B'], ['top', 'Üstten'], ['north', 'Kuzey yukarı']],
     () => settings.view, v => { settings.view = v; renderViewBtn(); });
   b.append(mk('div', 'eyebrow set-h', 'Rota'));
+  settingChoice(b,'Motosiklet rotası bulunamazsa','Araç rotası motosiklet kısıtlarını dikkate almayabilir.',[['off','Yalnız motor'],['on','Araç yedeği']],()=>settings.allowCarFallback?'on':'off',v=>{settings.allowCarFallback=v==='on';});
   settingChoice(b, 'Varsayılan rota', 'Trafik hesaba katılmaz; motor sıkışıklıkta ilerleyebildiği için rota sıkışıklık yüzünden ara sokaklara kaçmaz',
     [['main', 'Ana yollar'], ['side', 'Ara sokaklar'], ['curvy', 'Virajlı']], () => settings.routeStyle, v => { settings.routeStyle = v; syncToggles(); });
   b.append(mk('div', 'eyebrow set-h', 'Geçiş ücretleri (motosiklet)'));
   const fees = mk('div', 'set-group');
+  const update=mk('button','secondary','Tarifeyi yenile');update.onclick=()=>refreshTariff(true);
+  fees.append(mk('div','r-s',tariffStatus()),update);
   fees.append(mk('div', 'r-s', 'Gişede farklı bir ücret görürsen buradan düzelt; rota hesapları bu tutarları kullanır.'));
   FACILITIES.forEach(F => {
     const cur = feeOf(F);
-    fees.append(numberField(F.name + (F.eastOnly ? ' (Avrupa → Asya)' : F.night ? ' (gündüz)' : ''), cur, '0.01', '₺', v => {
+    fees.append(numberField(F.name + (F.night ? ' (gündüz)' : ''), cur, '0.01', '₺', v => {
       settings.fees = settings.fees || {};
-      if(Math.abs(v - F.fee) < 0.005) delete settings.fees[F.id]; else settings.fees[F.id] = v;
+      if(Math.abs(v - baseFee(F)) < 0.005) delete settings.fees[F.id]; else settings.fees[F.id] = v;
       saveSettings();
     }).wrap);
   });
@@ -2114,8 +2349,12 @@ function maintReminder(){
 /* ================= ride statistics ================= */
 function tripStats(){
   let s = store.get('tripStats', null);
-  if(!s){ s = store.get('trips', []).map(t => ({id:t.id, start:t.start, end:t.end, dist:t.dist, max:t.max, moving:t.moving})); store.set('tripStats', s); }
+  if(!Array.isArray(s)){ s = store.get('trips', []).map(t => ({id:t.id, start:t.start, end:t.end, dist:t.dist, max:t.max, moving:t.moving})); store.set('tripStats', s); }
   return s;
+}
+function rideAverage(dist, seconds){
+  const v = seconds > 0 ? dist/seconds*3.6 : 0;
+  return validMax(v) ? Math.round(v) : '—';
 }
 function openStats(period = 'month'){
   openSheet('İstatistik', 'Sürüş istatistikleri');
@@ -2144,7 +2383,7 @@ function openStats(period = 'month'){
   tile(T.length, '', 'Sürüş');
   tile(fmtTime(total), '', 'Toplam süre');
   tile(fmtTime(moving), '', 'Hareket süresi');
-  tile(moving > 0 ? Math.round(km/(moving/3600)) : 0, 'km/sa', 'Ortalama hız');
+  tile(rideAverage(km*1000, moving), '', 'Ortalama hız (km/sa)');
   tile(max ? Math.round(max) : '—', max ? 'km/sa' : '', 'En yüksek hız');
   tile(fmtNum(longest), 'km', 'En uzun sürüş');
   tile(T.length ? fmtNum(km/T.length) : 0, 'km', 'Sürüş başına');
@@ -2249,22 +2488,25 @@ function openStopSearch(){
   const b = $('#s-body');
   const bar = mk('div', 'searchbar sheet-search');
   const inp = document.createElement('input'); inp.type = 'search'; inp.placeholder = 'Durak ara (yer, adres, link)'; inp.autocomplete = 'off'; inp.id = 'stop-q';
-  bar.append(inp); b.append(bar);
+  const submitBtn=mk('button','iconbtn','Ara');submitBtn.onclick=()=>{clearTimeout(timer);run(true);};
+  bar.append(inp,submitBtn); b.append(bar);
   const ul = mk('ul', 'stop-results');
   const quick = mk('div', 'chips-inline');
   const pick = d => addStop(d);
+  const moto=mk('button','chip','Motor noktaları');moto.onclick=openMotoPlaces;quick.append(moto);
   const fuel = mk('button', 'chip fav'); fuel.append(mk('span', null, 'Benzinlik')); fuel.onclick = openFuel; quick.append(fuel);
   store.get('favs', []).forEach(f => { const c = mk('button', 'chip'); c.innerHTML = ICON.star; c.append(mk('span', null, f.name)); c.onclick = () => pick(f); quick.append(c); });
   const p = store.get('park', null); if(p){ const c = mk('button', 'chip'); c.append(mk('span', null, 'P · Park yeri')); c.onclick = () => pick({name:'Park yeri', lat:p.lat, lon:p.lon}); quick.append(c); }
   b.append(quick, ul);
-  const run = debounce(async () => {
+  let timer; const run = async (submit=false) => {
     const q = inp.value.trim(), seq = ++stopSearchSeq;
-    if(q.length < 3){ ul.innerHTML = ''; return; }
-    const r = await geocode(q);
-    if(seq !== stopSearchSeq) return;
-    renderResults(r.list, r.hint, ul, pick);
-  }, 380);
-  inp.addEventListener('input', run);
+    if(q.length < 2){ ul.innerHTML = ''; return; }
+    const r = await geocode(q,submit);
+    if(seq !== stopSearchSeq || inp.value.trim()!==q || !inp.isConnected) return;
+    renderResults(r.list, r.hint, ul, pick,r.url);
+  };
+  inp.addEventListener('input',()=>{clearTimeout(timer);stopSearchSeq++;timer=setTimeout(()=>run(),450);});
+  inp.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();clearTimeout(timer);run(true);}});
   setTimeout(() => inp.focus(), 50);
 }
 function addStop(d){
@@ -2276,7 +2518,8 @@ function addStop(d){
     const idx = stops.findIndex(s => route && projectOnRoute(route, s, 0).along > (pr ? pr.along : 0));
     if(idx < 0) stops.push(st); else stops.splice(idx, 0, st);
     renderStops();
-    if(pos) reroute(pos, 'Durak eklendi. Rota yeniden hesaplanıyor');
+    saveActiveNav(); navState.retryRequired=true; navState.lastReroute=0;
+    if(freshFix(pos) && accurateFix(pos)) reroute(pos, 'Durak eklendi. Rota yeniden hesaplanıyor');
   } else if(dest){
     stops.push(st); renderStops(); computePreview();
   }
@@ -2289,7 +2532,7 @@ async function shareOrDownload(file){
   const a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = file.name;
   document.body.append(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 3000);
 }
-const BACKUP_SKIP = ['facGeom', 'hintShown', 'maintToast', 'recLive'];
+const BACKUP_SKIP = ['motoTariff','facGeom', 'hintShown', 'maintToast', 'recLive'];
 function backupData(){
   const data = {};
   try{
@@ -2368,32 +2611,79 @@ function recoverRide(){
 }
 
 /* ================= navigation ================= */
-function newNavState(){ return {seg:0, next:1, ann:{}, off:0, lastReroute:0, rerouting:false, onRoute:false, startT:Date.now()}; }
-function startNav(demo){
-  if(!route) return;
+function newNavState(){ return {seg:0, next:1, ann:{}, off:0, lastReroute:0, rerouting:false, onRoute:false, startT:Date.now(), along:0, matchedT:null, arrivalFixes:0}; }
+function projectNav(R, f, S){
+  const c = R.coords, base = S.along || 0;
+  const elapsed = S.matchedT == null ? 0 : Math.max(0, Math.min(30,(f.t-S.matchedT)/1000));
+  // Bound progress by elapsed time and physical travel, not by the number of
+  // vertices. Prevent teleporting to a later branch at loops or crossings.
+  const travel = S.matchPos ? hav(S.matchPos,f) : Infinity;
+  const reach = Math.max(50, Math.min(2200, elapsed * MAX_MS + 50, travel*2 + 50));
+  const min = Math.max(0, base - 50), max = Math.min(R.total, base + reach);
+  let best = null;
+  const kx = 111320*Math.cos(f.lat*D2R), ky = 110540;
+  for(let i = Math.max(0,S.seg-100); i < c.length-1 && R.cum[i] <= max; i++){
+    if(R.cum[i+1] < min) continue;
+    const ax=(c[i][0]-f.lon)*kx, ay=(c[i][1]-f.lat)*ky, dx=(c[i+1][0]-c[i][0])*kx, dy=(c[i+1][1]-c[i][1])*ky;
+    const len = R.cum[i+1]-R.cum[i], L=dx*dx+dy*dy;
+    if(!len || !L) continue;
+    const t=Math.max(0,(min-R.cum[i])/len,Math.min(1,(max-R.cum[i])/len,-(ax*dx+ay*dy)/L));
+    const off=Math.hypot(ax+t*dx,ay+t*dy), along=R.cum[i]+t*len;
+    const angle=brg({lat:c[i][1],lon:c[i][0]}, {lat:c[i+1][1],lon:c[i+1][0]});
+    const delta=Math.abs(((f.heading-angle+540)%360)-180);
+    const score=off + (f.gpsHeading && f.speed>=5 ? Math.max(0,delta-35)*0.18 : 0) + Math.abs(along-base)*0.015;
+    if(!best || score<best.score) best={i,off,along,delta,score};
+  }
+  return best || {i:S.seg,off:Infinity,along:base,delta:180};
+}
+function navStatus(msg){
+  $('#offroute').textContent = msg || '';
+  $('#offroute').classList.toggle('show', !!msg);
+}
+function resetNavDisplay(){
+  $('#m-dist').textContent='—'; $('#m-text').textContent='Konum bekleniyor…';
+  $('#m-next').hidden=true; $('#eta').textContent='--:--'; $('#remain').textContent='—';
+  $('#spd').textContent='—'; $('#gps-weak').hidden=true; navStatus('');
+  const el=$('#nav-progress'); el.setAttribute('aria-valuenow','0'); el.firstElementChild.style.width='0%';
+}
+async function startNav(demo){
+  if(!route || !dest || navigating || arrived || $('#p-go').disabled) return;
+  const target=dest, planned=route;
   unlockSpeech(); enableCompass();
+  if(!demo && (!freshFix(pos) || !accurateFix(pos,60))){
+    toast('Güncel konum bekleniyor…');
+    if(!await waitPos() || dest!==target || route!==planned || navigating){ toast('Güncel konum alınamadı. Tekrar dene.'); return; }
+  }
+  demoMode=!!demo;
+  if(demoMode){ realPosition={pos,lastFix,headingAnchor}; pos=null; lastFix=null; headingAnchor=null; }
   navigating = true; follow = true; navState = newNavState();
   routes = [route]; selRoute = 0; drawRoute(); closeSheet();
-  setUI('nav'); $('#demo-tag').hidden = !demo;
+  setUI('nav'); resetNavDisplay(); $('#demo-tag').hidden = !demo;
   if(!demo && !dest.walk) recStart();
   if(!dest.walk) onRouteChanged(); else clearSafety();
   if(!demo && !dest.walk) checkFuelOnStart();
   renderFuelBadge();
   lockScreen(); saveActiveNav();
   $('#btn-overview').classList.remove('on');
-  const first = route.mans[0];
-  setTimeout(() => speak((dest && dest.walk ? 'Yürüyüş başladı. ' : 'Sürüş başladı. ') + (first ? first.pre : '')), 150);
+  const first = route.mans[0], active = navState;
+  setTimeout(() => { if(navigating && navState===active && active.onRoute && !active.ann[active.next]?.near && !active.ann[active.next]?.far) speak((dest.walk ? 'Yürüyüş başladı. ' : 'Sürüş başladı. ') + (first ? first.pre : '')); }, 150);
   if(demo) startDemo();
   else if(pos){ updateNav(pos); camera(pos); }
 }
 let arrived = false;
 function stopNav(){
-  const wasDemo = !!demoTimer, walk = !!(dest && dest.walk), done = arrived;
+  const wasDemo = demoMode, walk = !!(dest && dest.walk), done = arrived;
   arrived = false;
   navigating = false; navState = null;
   if(demoTimer){ clearInterval(demoTimer); demoTimer = null; }
-  const t = recSave(); closeSheet(); clearSafety(); renderFuelBadge();
-  store.set('activeNav', null);
+  demoMode=false;
+  if(wasDemo){
+    pos=realPosition?.pos || null; lastFix=realPosition?.lastFix || null; headingAnchor=realPosition?.headingAnchor || null; realPosition=null;
+    if(userMarker){ cancelAnimationFrame(markerAnim); if(pos){ userMarker.setLngLat([pos.lon,pos.lat]); userMarker.setRotation(pos.heading); } else { userMarker.remove(); userMarker=null; } }
+  }
+  $('#btn-stop').textContent='Bitir'; delete $('#btn-stop').dataset.confirm; resetNavDisplay();
+  const t = wasDemo ? null : recSave(); closeSheet(); clearSafety(); renderFuelBadge();
+  if(!wasDemo) store.set('activeNav', null);
   if(!done) try{ speechSynthesis.cancel(); }catch(e){}
   unlockScreen();
   $('#offroute').classList.remove('show');
@@ -2405,37 +2695,51 @@ $('#p-demo').onclick = () => startNav(true);
 $('#btn-stop').onclick = () => {
   const b = $('#btn-stop');
   if(b.dataset.confirm){ delete b.dataset.confirm; b.textContent = 'Bitir'; stopNav(); return; }
-  b.dataset.confirm = '1'; b.textContent = 'Emin misin?';
-  setTimeout(() => { if(b.dataset.confirm){ delete b.dataset.confirm; b.textContent = 'Bitir'; } }, 3000);
+  const confirmation = String(Date.now()); b.dataset.confirm = confirmation; b.textContent = 'Emin misin?';
+  setTimeout(() => { if(b.dataset.confirm === confirmation){ delete b.dataset.confirm; b.textContent = 'Bitir'; } }, 3000);
 };
 
 function updateNav(f){
   const R = route, S = navState; if(!R || !S) return;
-  const pr = projectOnRoute(R, f, S.seg);
-  S.seg = pr.i;
-
-  // off-route detection: distance from the line plus heading mismatch (catches side roads quickly)
-  const acc = Math.min(f.acc || 10, 50);
-  const tol = Math.max(20, Math.min(45, acc + 12));
-  const pa = R.coords[pr.i], pb = R.coords[Math.min(pr.i + 1, R.coords.length - 1)];
-  const segBrg = brg({lat:pa[1], lon:pa[0]}, {lat:pb[1], lon:pb[0]});
-  const hdgDiff = Math.abs(((f.heading - segBrg + 540) % 360) - 180);
-  const wrongWay = f.gpsHeading && pr.off > 12 && hdgDiff > 50;
-  if(pr.off <= tol) S.onRoute = true;
-  const usable = (f.acc || 0) <= 60;
-  const bad = usable && (pr.off > tol || wrongWay);
-  S.off = bad ? S.off + 1 : (usable ? 0 : S.off);
+  if(!freshFix(f) || !accurateFix(f, 35)){
+    S.arrivalFixes=0; S.say=null; S.off=0;
+    $('#limit').hidden=true; $('#cam-alert').hidden=true; $('#spd').classList.remove('over');
+    $('#m-dist').textContent='—'; $('#m-text').textContent='GPS bekleniyor…'; $('#m-next').hidden=true;
+    navStatus('Konum netleşene kadar yönlendirme bekletiliyor');
+    return;
+  }
+  const pr = projectNav(R, f, S);
+  const tol = Math.max(20, Math.min(45, f.acc + 12));
+  const wrongWay = f.gpsHeading && f.speed > 5 && pr.delta > 105;
+  const bad = pr.off > tol || wrongWay;
   const now = Date.now();
-  const offAtStart = !S.onRoute && pr.off > 150 && now - S.startT > 20000;
-  if(!S.rerouting && now - S.lastReroute > 5000 && ((S.onRoute && (S.off >= 2 || (bad && pr.off > tol * 2.5))) || offAtStart)){ reroute(f); }
-
-  const along = pr.along;
-  S.along = along;
-  if(!S.lastDraw || Date.now() - S.lastDraw > 900){ S.lastDraw = Date.now(); drawRoute(); }
+  S.off = bad ? S.off+1 : 0;
+  if(bad || S.rerouting || S.retryRequired){
+    S.arrivalFixes=0; S.say=null;
+    $('#m-dist').textContent='—'; $('#m-text').textContent = S.rerouting ? 'Yeni rota hesaplanıyor…' : 'Rotaya dönülüyor…';
+    $('#m-next').hidden=true; $('#limit').hidden=true; $('#cam-alert').hidden=true; $('#spd').classList.remove('over');
+    navStatus(S.rerouting ? 'Rota yeniden hesaplanıyor…' : navigator.onLine === false ? 'İnternet yok · rota yenileme bekliyor' : 'Rota dışında');
+    if(!demoMode && (S.retryRequired || (bad && S.off>=2)) && !S.rerouting && now-S.lastReroute >= (S.retryDelay || 5000) && navigator.onLine !== false) reroute(f);
+    return;
+  }
+  navStatus(R.fallback ? 'Yedek araç rotası · yol kısıtlarını kontrol et' : '');
+  S.onRoute=true;
+  S.seg=pr.i; S.matchedT=f.t; S.matchPos={lat:f.lat,lon:f.lon};
+  const along = Math.max(S.along || 0,pr.along);
+  S.along=along;
+  if(!S.lastDraw || now-S.lastDraw>900){ S.lastDraw=now; drawRoute(); }
   let n = Math.max(1, S.next);
   while(n < R.mans.length - 1 && R.cum[R.mans[n].idx] <= along + 10){
     const pm = R.mans[n];
-    if(pm.stop && !pm.passed){ pm.passed = true; if(!(S.ann[n] && S.ann[n].near)) speak(pm.pre); if(stops.length) stops.shift(); renderStops(); }
+    if(pm.stop && !pm.passed){
+      const point=R.coords[pm.idx];
+      if(!point || hav(f,{lat:point[1],lon:point[0]})>40){
+        if(along > R.cum[pm.idx]+60 && !demoMode){ S.retryRequired=true; S.lastReroute=0; }
+        break;
+      }
+      pm.passed = true; if(!(S.ann[n] && S.ann[n].near)) speak(pm.pre);
+      if(stops.length) stops.shift(); renderStops(); saveActiveNav();
+    }
     n++;
   }
   S.next = n;
@@ -2443,7 +2747,7 @@ function updateNav(f){
   const dist = Math.max(0, R.cum[man.idx] - along);
   const remain = Math.max(0, R.total - along);
 
-  if(dest && !dest.walk){ updateLimit(f, pr.i); updateCameras(along, f); if(!demoTimer) checkFuelDuring(); }
+  if(dest && !dest.walk){ updateLimit(f, pr.i); updateCameras(along, f); if(!demoMode) checkFuelDuring(); }
 
   // maneuver card
   $('#m-dist').textContent = fmtDist(dist);
@@ -2459,44 +2763,63 @@ function updateNav(f){
   const remTime = R.total ? R.time * (remain / R.total) : 0;
   $('#eta').textContent = clock(new Date(Date.now() + remTime*1000));
   $('#remain').textContent = fmtDist(remain) + ' · ' + fmtTime(remTime);
+  const pct=R.total ? Math.min(100,Math.round(along/R.total*100)) : 0;
+  const progress=$('#nav-progress'); progress.setAttribute('aria-valuenow',String(pct)); progress.firstElementChild.style.width=pct+'%';
 
   // voice
   const v = Math.max(f.speed, 5);
   const far = Math.max(450, v*24), near = man.stop ? 30 : Math.max(120, v*8);
-  S.say = dist > near ? spokenDist(dist) + ' sonra, ' + lcTR(man.alert) : man.pre;
+  const isDestination=DEST_TYPES.includes(man.type) && !man.stop;
+  const nearText=isDestination ? 'Hedefe yaklaşıyorsunuz.' : man.stop ? 'Ara durağa yaklaşıyorsunuz.' : man.pre;
+  const farText=isDestination ? 'hedefinize ulaşacaksınız' : man.alert;
+  S.say = dist > near ? spokenDist(dist) + ' sonra, ' + lcTR(farText) : nearText;
   const a = S.ann[n] || (S.ann[n] = {});
-  if(!a.far && dist <= far && dist > near + 80){ a.far = true; speak(spokenDist(dist) + ' sonra, ' + lcTR(man.alert)); }
-  if(!a.near && dist <= near){ a.near = a.far = true; speak(man.pre); }
+  if(!a.far && dist <= far && dist > near + 80){ a.far = true; speak(spokenDist(dist) + ' sonra, ' + lcTR(farText)); }
+  if(!a.near && dist <= near){ a.near = a.far = true; speak(nearText); }
 
-  if(remain < 25 || (n === R.mans.length - 1 && DEST_TYPES.includes(man.type) && dist < 20)) arrive();
+  const endpoint=R.coords[R.coords.length-1];
+  const close=remain<25 && n===R.mans.length-1 && DEST_TYPES.includes(man.type) && !stops.length &&
+    hav(f,{lat:endpoint[1],lon:endpoint[0]}) <= Math.max(15,Math.min(25,f.acc+8)) && (demoMode || accurateFix(f,25));
+  S.arrivalFixes=close ? S.arrivalFixes+1 : 0;
+  if(S.arrivalFixes >= (demoMode ? 1 : 2)) arrive();
 }
 let lastRerouteSpeech = 0, lastRerouteFail = 0;
 async function reroute(f, msg){
-  const S = navState; if(!S) return;
-  S.rerouting = true; S.lastReroute = Date.now(); S.off = 0;
-  $('#offroute').classList.add('show');
-  if(msg || Date.now() - lastRerouteSpeech > 20000){ lastRerouteSpeech = Date.now(); speak(msg || 'Rota yeniden hesaplanıyor'); }
+  const S = navState; if(!S || !navigating || !dest || !freshFix(f) || !accurateFix(f,60)) return;
+  const request=(S.request||0)+1; S.request=request;
+  S.rerouting=true; S.lastReroute=Date.now(); S.off=0; if(msg) S.retryRequired=true;
+  navStatus('Rota yeniden hesaplanıyor…');
+  if(msg || Date.now()-lastRerouteSpeech>20000){ lastRerouteSpeech=Date.now(); speak(msg || 'Rota yeniden hesaplanıyor'); }
+  const target=dest, oldRoute=route;
+  const remainingVia=via.filter(v => !oldRoute || projectOnRoute(oldRoute,v,0).along > (S.along||0)-50);
+  const points=[...stops, ...remainingVia.map(v=>({lat:v.lat,lon:v.lon,through:true})), target];
+  const active=()=>navigating && navState===S && S.request===request && dest===target;
   try{
-    if(via.length && route) via = via.filter(v => projectOnRoute(route, v, 0).along > (navState ? navState.along || 0 : 0) - 50);
-    const target = dest;
-    if(!target) return;
-    const r = (await fetchRoutes(f, routePoints(target), 0))[0];
-    if(!navigating || dest !== target) return;
-    r.tolls = target.walk ? null : estimateTolls(r);
-    route = r; drawRoute(); navState = newNavState(); navState.lastReroute = Date.now(); navState.onRoute = true; saveActiveNav();
-    onRouteChanged();
+    const r=(await fetchRoutes(f,points,0))[0];
+    if(!active()) return;
+    if(!r) throw new Error('Rota yok');
+    r.tolls=target.walk ? null : estimateTolls(r);
+    via=remainingVia; route=r; routes=[r]; selRoute=0;
+    navState=newNavState(); navState.lastReroute=Date.now();
+    drawRoute(); saveActiveNav();
+    if(!target.walk) onRouteChanged(); else clearSafety();
+    navStatus(r.fallback ? 'Yedek araç rotası · yol kısıtlarını kontrol et' : '');
+    if(pos) updateNav(pos);
   }catch(e){
-    if(Date.now() - lastRerouteFail > 30000){ lastRerouteFail = Date.now(); toast(navigator.onLine === false ? 'İnternet yok. Bağlantı gelince rota yenilenecek.' : 'Yeni rota alınamadı, tekrar denenecek.'); }
-  }
-  finally{ if(navState) navState.rerouting = false; $('#offroute').classList.remove('show'); }
+    if(!active()) return;
+    S.retryDelay=Math.min(60000,Math.max(10000,(S.retryDelay||5000)*2));
+    S.off=2; navStatus('Rota alınamadı · yeniden denenecek');
+    if(Date.now()-lastRerouteFail>30000){ lastRerouteFail=Date.now(); toast(navigator.onLine===false ? 'İnternet yok. Bağlantı gelince rota yenilenecek.' : 'Yeni rota alınamadı, tekrar denenecek.'); }
+  }finally{ if(active()) S.rerouting=false; }
 }
 function arrive(){
-  if(!navigating) return;
+  if(!navigating || arrived) return;
   speak(dest && dest.walk ? 'Motorunuza ulaştınız' : 'Hedefinize ulaştınız');
   navigating = false; arrived = true;
-  setTimeout(stopNav, 1500);
+  stopNav();
 }
 
+$('.mcard').addEventListener('keydown', e => { if(e.key==='Enter' || e.key===' '){ e.preventDefault(); $('.mcard').click(); } });
 $('.mcard').addEventListener('click', () => {
   if(!navState || !navState.say) return;
   const was = settings.muted; settings.muted = false; speak(navState.say); settings.muted = was;
@@ -2517,16 +2840,17 @@ $('#btn-overview').onclick = showOverview;
 /* ---------- weak GPS indicator */
 setInterval(() => {
   const el = $('#gps-weak'); if(!el) return;
-  if(!navigating || demoTimer){ el.hidden = true; return; }
-  const age = pos ? (Date.now() - (pos.recv || 0))/1000 : 99;
+  if(!navigating || demoMode){ el.hidden = true; return; }
+  const age = pos ? (Date.now() - pos.t)/1000 : 99;
   const weak = age > 6 || (pos && pos.acc > 35);
   el.hidden = !weak;
+  if(weak){ $('#m-dist').textContent='—'; $('#m-text').textContent='GPS bekleniyor…'; $('#m-next').hidden=true; $('#spd').textContent='—'; $('#spd').classList.remove('over'); $('#limit').hidden=true; $('#cam-alert').hidden=true; if(navState){ navState.say=null; navState.arrivalFixes=0; } }
   if(weak) el.textContent = age > 6 ? 'GPS sinyali yok · ' + Math.round(age) + ' sn' : 'GPS sinyali zayıf · ±' + Math.round(pos.acc) + ' m';
 }, 2000);
 
 /* ---------- resume a trip after the app was closed or reloaded */
 function saveActiveNav(){
-  if(!navigating || demoTimer || !dest) return;
+  if(!navigating || demoMode || !dest) return;
   store.set('activeNav', {t:Date.now(), dest:{name:dest.name, lat:dest.lat, lon:dest.lon, walk:!!dest.walk}, stops, via});
 }
 function offerResume(){
@@ -2551,9 +2875,9 @@ function arrivalSheet(t, walk){
   const b = $('#s-body'), acts = mk('div', 's-actions');
   if(t){
     const st = mk('div', 'stats');
-    const avg = t.moving > 0 ? t.dist/t.moving*3.6 : 0;
+    const avg = rideAverage(t.dist, t.moving);
     [[fmtDist(t.dist), '', 'Mesafe'], [fmtTime((t.end - t.start)/1000), '', 'Süre'],
-     [Math.round(avg), 'km/sa', 'Ortalama hız'], [validMax(t.max) ? t.max : '—', validMax(t.max) ? 'km/sa' : '', 'En yüksek hız']]
+     [avg, avg === '—' ? '' : 'km/sa', 'Ortalama hız'], [validMax(t.max) ? t.max : '—', validMax(t.max) ? 'km/sa' : '', 'En yüksek hız']]
       .forEach(([v, u, l]) => { const s = mk('div', 'stat'), n = mk('b', null, v); if(u) n.append(mk('small', null, ' ' + u)); s.append(n, mk('span', null, l)); st.append(s); });
     b.append(st);
   }
@@ -2582,8 +2906,9 @@ function startDemo(){
     if(!navigating || !route){ clearInterval(demoTimer); demoTimer = null; return; }
     if(route !== R){ R = route; along = 0; }
     along += v;
-    const p = pointAt(route, along), q = pointAt(route, along + 12);
-    handlePosition({lat:p.lat, lon:p.lon, acc:5, speed:v, heading:brg(p, q), t:Date.now()});
+    const p = pointAt(route, along), q = pointAt(route, along + 12), back=pointAt(route,Math.min(route.total,along)-12);
+    // Use approach heading at the final vertex; bearing(p,p) is undefined.
+    handlePosition({lat:p.lat, lon:p.lon, acc:5, speed:v, heading:hav(p,q)>1 ? brg(p,q) : brg(back,p), t:Date.now()});
   };
   demoTimer = setInterval(tick, 1000);
   tick();
@@ -2611,6 +2936,12 @@ if('serviceWorker' in navigator && location.protocol === 'https:'){
 }
 
 /* ================= boot ================= */
+const storedTariff=store.get('motoTariff',null);
+if(validTariff(storedTariff))tariff=storedTariff;
+refreshTariff();
+setInterval(()=>{if(!document.hidden){refreshTariff();recalcCosts();}},60000);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden){refreshTariff();recalcCosts();}});
+window.addEventListener('online',()=>refreshTariff());
 syncToggles(); renderChips(); startGPS(); enableCompass();
 document.querySelector('#cam-alert .cam-ico').innerHTML = ICON.cam;
 renderPark(); tripStats(); repairRides(); recoverRide(); maintReminder();
@@ -2620,7 +2951,7 @@ if(!window.matchMedia('(display-mode: standalone)').matches && /iPhone|iPad/.tes
   store.set('hintShown', true);
   setTimeout(() => toast('Uygulama gibi kullanmak için: Paylaş › Ana Ekrana Ekle', 7000), 1500);
 }
-const WHATS_NEW = 'Düzeltme: hatalı GPS sıçramaları artık hız ve mesafeye yazılmıyor, eski kayıtlar onarıldı. Yeni: yönlendirme kartına dokununca tekrar okur, tüm rota görünümü, gün batımına göre gece modu, varışta park kaydı, yarım kalan sürüşe devam.';
+const WHATS_NEW = 'Adres ve konum bağlantıları, motor parkı ve servis araması, yakıt ve menzil tahmini, iki yönlü köprü ücretleri ve otomatik tarife kontrolü. GPS ve sürüş istatistikleri düzeltildi.';
 const seenVersion = store.get('seenVersion', null);
 if(seenVersion && seenVersion !== VERSION) setTimeout(() => toast('MotoNav ' + VERSION + ' — ' + WHATS_NEW, 9000), 1200);
 store.set('seenVersion', VERSION);
