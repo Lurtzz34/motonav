@@ -1,0 +1,22 @@
+{
+  "vehicleClass": 6,
+  "date": "2026-12-23",
+  "fees": {
+    "b15": 25,
+    "fsm": 25,
+    "yss": 75,
+    "ogz": 800,
+    "c15": 295,
+    "avr": 257.4,
+    "avrNight": 128.7
+  },
+  "estimated": [
+    "yss",
+    "ogz"
+  ],
+  "roads": {},
+  "sources": [
+    "https://www.kgm.gov.tr/Sayfalar/KGM/SiteTr/Otoyollar/UcretlerYeni.aspx",
+    "https://www.avrasyatuneli.com/"
+  ]
+}
